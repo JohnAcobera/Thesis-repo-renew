@@ -9,13 +9,16 @@ import '../services/instructor_notification_service.dart';
 import '../services/instructor_todo_service.dart';
 import '../services/notification_repositories.dart';
 import '../services/quiz_service.dart';
+import '../models/weekly_feedback.dart';
 import '../services/student_notification_service.dart';
+import '../services/weekly_feedback_service.dart';
 import '../widgets/app_glass_surface.dart';
 import '../widgets/achievement_badge_grid.dart';
 import '../widgets/instructor_side_menu.dart';
 import '../widgets/learning_metric_chart.dart';
 import '../widgets/student_side_menu.dart';
 import '../widgets/student_nav_bar.dart';
+import '../widgets/weekly_feedback_card.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({
@@ -33,6 +36,8 @@ class ProfileScreen extends StatefulWidget {
     this.todoOwnerId,
     this.notificationRepository,
     this.instructorNotificationRepository,
+    this.weeklyFeedbackRepository,
+    this.activityRevision,
     super.key,
   });
 
@@ -50,6 +55,8 @@ class ProfileScreen extends StatefulWidget {
   final int? todoOwnerId;
   final StudentNotificationRepository? notificationRepository;
   final InstructorNotificationRepository? instructorNotificationRepository;
+  final WeeklyFeedbackRepository? weeklyFeedbackRepository;
+  final int? activityRevision;
 
   @override
   State<ProfileScreen> createState() => _ProfileScreenState();
@@ -63,6 +70,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
   late Future<int> _learnerPointsFuture = _loadLearnerPoints();
   late Future<int?> _weeklyRankingFuture = _loadWeeklyRanking();
   late Future<List<QuizActivity>> _quizMetricsFuture = _loadQuizMetrics();
+  late Future<WeeklyFeedbackSnapshot> _weeklyFeedbackFuture =
+      _loadWeeklyFeedback();
   late Future<Set<String>> _achievementBadgesFuture = _loadAchievementBadges();
   bool _isInstructorMenuOpen = false;
 
@@ -73,8 +82,23 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Future<List<QuizActivity>> _loadQuizMetrics() async =>
       await QuizService().recentAttempts();
 
+  Future<WeeklyFeedbackSnapshot> _loadWeeklyFeedback() =>
+      (widget.weeklyFeedbackRepository ?? WeeklyFeedbackService())
+          .loadFeedback();
+
   Future<Set<String>> _loadAchievementBadges() async =>
       await (widget.achievementService ?? AchievementService()).earnedBadges();
+
+  @override
+  void didUpdateWidget(covariant ProfileScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.activityRevision != widget.activityRevision) {
+      setState(() {
+        _quizMetricsFuture = _loadQuizMetrics();
+        _weeklyFeedbackFuture = _loadWeeklyFeedback();
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -456,6 +480,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
             );
           },
         ),
+        if (_isStudent) ...[
+          const SizedBox(height: 16),
+          WeeklyFeedbackCard(
+            future: _weeklyFeedbackFuture,
+            onRetry: () =>
+                setState(() => _weeklyFeedbackFuture = _loadWeeklyFeedback()),
+          ),
+        ],
       ],
     ),
   );
@@ -544,39 +576,70 @@ class _LearningMetricsGrid extends StatelessWidget {
             attempt,
     ]..sort((first, second) => first.createdAt.compareTo(second.createdAt));
 
+    const windowDays = 28;
     final accuracy = quizLearningWindowAccuracyPercentage(
       quizzes: quizzes,
       accountCreatedAt: accountCreatedAt,
+      windowDays: windowDays,
+      now: now,
     );
-    final retention = averageQuizRetentionPercentage(quizzes);
-    final improvement = averageQuizImprovementPercentage(quizzes);
+    final retention = averageQuizRetentionPercentage(
+      quizzes,
+      windowDays: windowDays,
+      now: now,
+    );
+    final improvement = averageQuizImprovementPercentage(
+      quizzes,
+      windowDays: windowDays,
+      now: now,
+    );
     final consistency = quizLearningConsistencyPercentage(
       quizzes: quizzes,
       accountCreatedAt: accountCreatedAt,
+      windowDays: windowDays,
+      now: now,
     );
-    final focus = firstQuizAttemptFocusPercentage(quizzes);
+    final focus = firstQuizAttemptFocusPercentage(
+      quizzes,
+      windowDays: windowDays,
+      now: now,
+    );
 
-    final orderedRetention =
-        quizzes.where((quiz) => quiz.retentionPercentage != null).toList()
-          ..sort((first, second) {
-            return first.latestAttempt!.createdAt.compareTo(
-              second.latestAttempt!.createdAt,
-            );
-          });
-    final orderedImprovement =
-        quizzes.where((quiz) => quiz.improvementPercentage != null).toList()
-          ..sort((first, second) {
-            return first.latestAttempt!.createdAt.compareTo(
-              second.latestAttempt!.createdAt,
-            );
-          });
-    final orderedFocus =
-        quizzes.where((quiz) => quiz.firstAttempt != null).toList()
-          ..sort((first, second) {
-            return first.firstAttempt!.createdAt.compareTo(
-              second.firstAttempt!.createdAt,
-            );
-          });
+    final quizzesById = <String, QuizActivity>{
+      for (final quiz in quizzes) quiz.id: quiz,
+    };
+    List<double> orderedValues(
+      Map<String, double> values, {
+      required bool byFirstAttempt,
+    }) {
+      final entries = values.entries.toList()
+        ..sort((first, second) {
+          final firstQuiz = quizzesById[first.key];
+          final secondQuiz = quizzesById[second.key];
+          final firstDate = byFirstAttempt
+              ? firstQuiz?.firstAttempt?.createdAt
+              : firstQuiz?.latestAttempt?.createdAt;
+          final secondDate = byFirstAttempt
+              ? secondQuiz?.firstAttempt?.createdAt
+              : secondQuiz?.latestAttempt?.createdAt;
+          return (firstDate ?? DateTime.fromMillisecondsSinceEpoch(0))
+              .compareTo(secondDate ?? DateTime.fromMillisecondsSinceEpoch(0));
+        });
+      return entries.map((entry) => entry.value).toList(growable: false);
+    }
+
+    final retentionSamples = orderedValues(
+      quizRetentionPercentages(quizzes, windowDays: windowDays, now: now),
+      byFirstAttempt: false,
+    );
+    final improvementSamples = orderedValues(
+      quizImprovementPercentages(quizzes, windowDays: windowDays, now: now),
+      byFirstAttempt: false,
+    );
+    final focusSamples = orderedValues(
+      quizFocusPercentages(quizzes, windowDays: windowDays, now: now),
+      byFirstAttempt: true,
+    );
 
     final consistencySamples = <double>[];
     if (firstEligibleDate != null) {
@@ -604,20 +667,16 @@ class _LearningMetricsGrid extends StatelessWidget {
       _LearningMetric(
         title: 'Retention',
         value: _formatPercentage(retention),
-        description: 'Average score across the two latest attempts for each quiz. Bars show each quiz; quizzes with fewer than two attempts are skipped.',
-        samples: _lastSamples(
-          orderedRetention.map((quiz) => quiz.retentionPercentage!),
-        ),
+        description: 'Average score across the two latest attempts for each quiz in the last 28 days (older attempts are used when a quiz has fewer than two in the window). Bars show each quiz; quizzes with fewer than two attempts overall are skipped.',
+        samples: _lastSamples(retentionSamples),
         kind: LearningMetricChartKind.bars,
         color: const Color(0xFFF2C230),
       ),
       _LearningMetric(
         title: 'Improvement',
         value: _formatImprovement(improvement),
-        description: 'Average score change between retries. Each bar is one quiz: above the line means scores improved; below means they dropped.',
-        samples: _lastSamples(
-          orderedImprovement.map((quiz) => quiz.improvementPercentage!),
-        ),
+        description: 'Average score change between retries in the last 28 days (with the same older-attempt fallback). Each bar is one quiz: above the line means scores improved; below means they dropped.',
+        samples: _lastSamples(improvementSamples),
         kind: LearningMetricChartKind.diverging,
         color: const Color(0xFF2F8AB9),
       ),
@@ -632,10 +691,8 @@ class _LearningMetricsGrid extends StatelessWidget {
       _LearningMetric(
         title: 'Focus',
         value: _formatPercentage(focus),
-        description: 'Percent correct on your first attempt at each quiz. Bars show your first-attempt scores.',
-        samples: _lastSamples(
-          orderedFocus.map((quiz) => quiz.firstAttempt!.percentage),
-        ),
+        description: 'Percent correct on your first attempt at each quiz in the last 28 days. Bars show your first-attempt scores.',
+        samples: _lastSamples(focusSamples),
         kind: LearningMetricChartKind.bars,
         color: const Color(0xFFD04FA2),
       ),

@@ -86,18 +86,31 @@ begin
               0::integer as attempt_count,
               null::numeric as average_score
           ) student_performance
+          -- Personal average follows the same rolling 28-day window that the
+          -- student sees on their own dashboard. Lifetime attempt_count is
+          -- kept as context for the instructor.
           cross join lateral (
             select
-              count(attempt.id)::integer as attempt_count,
-              avg(
-                100.0 * attempt.score / nullif(attempt.total_questions, 0)
+              (
+                select count(*)::integer
+                from public.quiz_attempts attempt
+                where attempt.user_id = student.id
+              ) as attempt_count,
+              (
+                select avg(
+                  100.0 * attempt.score / nullif(attempt.total_questions, 0)
+                )
+                from public.quiz_attempts attempt
+                where attempt.user_id = student.id
+                  and attempt.created_at::date between
+                    greatest(student.created_at::date, current_date - 27)
+                    and current_date
               ) as average_score
-            from public.quiz_attempts attempt
-            where attempt.user_id = student.id
           ) personal_performance
           cross join lateral (
             with ranked_attempts as (
               select
+                attempt.id,
                 attempt.quiz_id,
                 attempt.score,
                 attempt.total_questions,
@@ -124,29 +137,83 @@ begin
                 on attempt.quiz_id = quiz.id
               where quiz.user_id = student.id
             ),
+            window_attempts as (
+              select
+                ranked.*,
+                row_number() over (
+                  partition by quiz_id
+                  order by created_at desc, id desc
+                ) as window_latest_rank,
+                row_number() over (
+                  partition by quiz_id
+                  order by created_at, id
+                ) as window_first_rank,
+                lag(percentage) over (
+                  partition by quiz_id
+                  order by created_at, id
+                ) as window_previous_percentage
+              from ranked_attempts ranked
+              where ranked.created_at::date between
+                greatest(student.created_at::date, current_date - 27)
+                and current_date
+            ),
+            window_counts as (
+              select quiz_id, count(*)::integer as attempts_in_window
+              from window_attempts
+              group by quiz_id
+            ),
+            -- Retention and improvement prefer the 28-day window. If a quiz
+            -- has fewer than two attempts in it, fall back to the two most
+            -- recent attempts on record so a quiet month does not erase them.
             retention_by_quiz as (
               select
-                quiz_id,
-                avg(percentage) as percentage,
-                max(created_at) as latest_created_at
-              from ranked_attempts
-              where latest_rank <= 2
-              group by quiz_id
+                wa.quiz_id,
+                avg(wa.percentage) as percentage,
+                max(wa.created_at) as latest_created_at
+              from window_attempts wa
+              join window_counts counts on counts.quiz_id = wa.quiz_id
+              where counts.attempts_in_window >= 2
+                and wa.window_latest_rank <= 2
+              group by wa.quiz_id
+              union all
+              select
+                ranked.quiz_id,
+                avg(ranked.percentage) as percentage,
+                max(ranked.created_at) as latest_created_at
+              from ranked_attempts ranked
+              left join window_counts counts on counts.quiz_id = ranked.quiz_id
+              where coalesce(counts.attempts_in_window, 0) < 2
+                and ranked.latest_rank <= 2
+              group by ranked.quiz_id
               having count(*) >= 2
             ),
             improvement_by_quiz as (
               select
-                quiz_id,
-                avg(percentage - previous_percentage) as percentage,
-                max(created_at) as latest_created_at
-              from ranked_attempts
-              where previous_percentage is not null
-              group by quiz_id
+                wa.quiz_id,
+                avg(wa.percentage - wa.window_previous_percentage)
+                  as percentage,
+                max(wa.created_at) as latest_created_at
+              from window_attempts wa
+              join window_counts counts on counts.quiz_id = wa.quiz_id
+              where counts.attempts_in_window >= 2
+                and wa.window_previous_percentage is not null
+              group by wa.quiz_id
+              union all
+              select
+                ranked.quiz_id,
+                avg(ranked.percentage - ranked.previous_percentage)
+                  as percentage,
+                max(ranked.created_at) as latest_created_at
+              from ranked_attempts ranked
+              left join window_counts counts on counts.quiz_id = ranked.quiz_id
+              where coalesce(counts.attempts_in_window, 0) < 2
+                and ranked.previous_percentage is not null
+              group by ranked.quiz_id
             ),
             focus_by_quiz as (
-              select quiz_id, percentage, created_at
-              from ranked_attempts
-              where first_rank = 1
+              select quiz_id, score, total_questions, percentage, created_at
+              from window_attempts
+              where window_first_rank = 1
             ),
             consistency_by_day as (
               select
@@ -158,40 +225,35 @@ begin
                 current_date,
                 interval '1 day'
               ) as calendar(activity_date)
-              left join ranked_attempts attempt
+              left join window_attempts attempt
                 on attempt.created_at::date = calendar.activity_date::date
               where student.created_at::date <= current_date
               group by calendar.activity_date
             )
             select
-              100.0 * sum(score) filter (where latest_rank = 1)
-                / nullif(
-                  sum(total_questions) filter (where latest_rank = 1),
-                  0
-                ) as accuracy_percentage,
+              (
+                select 100.0 * sum(score) / nullif(sum(total_questions), 0)
+                from window_attempts
+              ) as accuracy_percentage,
               (select avg(percentage) from retention_by_quiz)
                 as retention_percentage,
               (select avg(percentage) from improvement_by_quiz)
                 as improvement_percentage,
               case
                 when student.created_at::date > current_date then null
-                else 100.0 * count(distinct created_at::date)
-                  filter (
-                    where created_at::date between
-                      greatest(student.created_at::date, current_date - 27)
-                      and current_date
-                  )
-                  / (
-                    current_date
-                    - greatest(student.created_at::date, current_date - 27)
-                    + 1
-                  )
+                else 100.0 * (
+                  select count(distinct created_at::date)
+                  from window_attempts
+                ) / (
+                  current_date
+                  - greatest(student.created_at::date, current_date - 27)
+                  + 1
+                )
               end as consistency_percentage,
-              100.0 * sum(score) filter (where first_rank = 1)
-                / nullif(
-                  sum(total_questions) filter (where first_rank = 1),
-                  0
-                ) as focus_percentage,
+              (
+                select 100.0 * sum(score) / nullif(sum(total_questions), 0)
+                from focus_by_quiz
+              ) as focus_percentage,
               (
                 select coalesce(
                   jsonb_agg(sample.percentage order by sample.created_at),
@@ -199,10 +261,7 @@ begin
                 )
                 from (
                   select percentage, created_at
-                  from ranked_attempts
-                  where created_at::date between
-                    greatest(student.created_at::date, current_date - 27)
-                    and current_date
+                  from window_attempts
                   order by created_at desc, quiz_id
                   limit 12
                 ) sample
@@ -255,7 +314,7 @@ begin
                   limit 12
                 ) sample
               ) as focus_samples
-            from ranked_attempts
+            from (select 1 as marker) marker
           ) radar_metrics
           where membership.classroom_id = classroom.id
             and student.role = 'student'

@@ -40,7 +40,7 @@ List<(String, double)> _lowMetrics(InstructorReportStudent student) {
     if (student.averageScore != null)
       ('Classroom average', student.averageScore!),
     if (student.personalAverageScore != null)
-      ('Overall average', student.personalAverageScore!),
+      ('28-day average', student.personalAverageScore!),
     if (student.totalActivityCount > 0)
       (
         'Classroom completion',

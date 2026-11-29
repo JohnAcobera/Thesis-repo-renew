@@ -21,3 +21,6 @@ verify_jwt = false
 
 [functions.benchmark-quiz-models]
 verify_jwt = false
+
+[functions.generate-weekly-feedback]
+verify_jwt = false

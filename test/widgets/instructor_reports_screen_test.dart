@@ -69,7 +69,8 @@ void main() {
     );
     expect(
       find.text(
-        'Average score change between quiz retries. Positive values indicate a rise.',
+        'Average score change between quiz retries in the last 28 days. '
+        'Positive values indicate a rise.',
       ),
       findsOneWidget,
     );
@@ -207,13 +208,16 @@ void main() {
     );
     expect(
       find.text(
-        'Percent correct across recent quiz attempts. The chart shows recent scores.',
+        'Percent correct across all quiz attempts in the last 28 days. '
+        'The chart shows recent scores.',
       ),
       findsOneWidget,
     );
     expect(
       find.text(
-        'Average score across the latest two attempts for quizzes attempted twice.',
+        'Average score across the latest two attempts for each quiz in the '
+        'last 28 days (older attempts are used when fewer than two fall in '
+        'the window).',
       ),
       findsOneWidget,
     );

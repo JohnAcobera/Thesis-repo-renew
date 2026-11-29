@@ -89,7 +89,7 @@ class InstructorStudentProfileDialog extends StatelessWidget {
             value: '${student.personalAttemptCount}',
           ),
           _ProfileDetailRow(
-            label: 'Overall average score',
+            label: '28-day average score',
             value: _formatScore(student.personalAverageScore),
           ),
           const SizedBox(height: 20),

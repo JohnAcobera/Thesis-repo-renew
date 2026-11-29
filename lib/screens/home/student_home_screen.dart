@@ -230,6 +230,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen>
               notificationRepository: _notificationRepository,
               onMenuSelected: _selectMenuItem,
               embedded: true,
+              activityRevision: _activityRevision,
             )
           : _selectedMenu == StudentMenuItem.classroom
           ? ClassroomScreen(
@@ -2148,12 +2149,12 @@ class _StatsMetricTooltip extends StatelessWidget {
         ),
         TextSpan(text: 'RETENTION\n', style: _headingStyle),
         TextSpan(
-          text: 'Average score on your two most recent attempts per quiz. Quizzes with fewer than two attempts are skipped.\n\n',
+          text: 'Average score on your two most recent attempts per quiz within the last 28 days. If a quiz has fewer than two attempts in that window, your two most recent attempts on record are used instead. Quizzes with fewer than two attempts overall are skipped.\n\n',
           style: _bodyStyle,
         ),
         TextSpan(text: 'IMPROVEMENT\n', style: _headingStyle),
         TextSpan(
-          text: 'Shows whether scores tend to rise or fall when you retry quizzes. For example, 60% to 70% is a 10-point gain.\n\n',
+          text: 'Shows whether scores tend to rise or fall when you retry quizzes within the last 28 days (with the same older-attempt fallback). For example, 60% to 70% is a 10-point gain.\n\n',
           style: _bodyStyle,
         ),
         TextSpan(text: 'CONSISTENCY\n', style: _headingStyle),
@@ -2163,7 +2164,7 @@ class _StatsMetricTooltip extends StatelessWidget {
         ),
         TextSpan(text: 'FOCUS\n', style: _headingStyle),
         TextSpan(
-          text: 'Percent correct on your first attempt at each quiz.',
+          text: 'Percent correct on your first attempt at each quiz in the last 28 days.',
           style: _bodyStyle,
         ),
       ],
@@ -2248,11 +2249,21 @@ class _StudentMetricsChartState extends State<_StudentMetricsChart> {
             accountCreatedAt: widget.accountCreatedAt,
             now: metricsNow,
           );
-          final retentionPercentage = averageQuizRetentionPercentage(quizzes);
+          final retentionPercentage = averageQuizRetentionPercentage(
+            quizzes,
+            windowDays: 28,
+            now: metricsNow,
+          );
           final improvementPercentage = averageQuizImprovementPercentage(
             quizzes,
+            windowDays: 28,
+            now: metricsNow,
           );
-          final focusPercentage = firstQuizAttemptFocusPercentage(quizzes);
+          final focusPercentage = firstQuizAttemptFocusPercentage(
+            quizzes,
+            windowDays: 28,
+            now: metricsNow,
+          );
           final consistencyPercentage = quizLearningConsistencyPercentage(
             quizzes: quizzes,
             accountCreatedAt: widget.accountCreatedAt,

@@ -367,7 +367,7 @@ void main() {
     expect(find.text('PERSONAL STATS'), findsOneWidget);
     expect(find.text('Quizzes generated'), findsOneWidget);
     expect(find.text('All quiz attempts'), findsOneWidget);
-    expect(find.text('Overall average score'), findsOneWidget);
+    expect(find.text('28-day average score'), findsOneWidget);
     expect(find.text('YOUR STATS'), findsOneWidget);
     expect(find.text('Joined classroom'), findsOneWidget);
     expect(find.text('Assignments completed'), findsNothing);

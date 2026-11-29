@@ -205,27 +205,44 @@ class QuizActivity {
   }
 }
 
+/// Retention per quiz, keyed by quiz id.
+///
+/// Uses the two most recent attempts inside [windowDays] when the quiz has at
+/// least two attempts in that window. Otherwise it falls back to the two most
+/// recent attempts on record, so a quiet month does not erase the metric.
+Map<String, double> quizRetentionPercentages(
+  Iterable<QuizActivity> quizzes, {
+  int? windowDays,
+  DateTime? now,
+}) {
+  final result = <String, double>{};
+  for (final quiz in quizzes) {
+    final inWindow = windowDays == null
+        ? quiz.attempts
+        : _attemptsInRecentWindow(
+            quiz.attempts,
+            windowDays: windowDays,
+            now: now,
+          );
+    final attempts = inWindow.length >= 2 ? inWindow : quiz.attempts;
+    final value = _retentionPercentage(attempts);
+    if (value != null) result[quiz.id] = value;
+  }
+  return result;
+}
+
 double? averageQuizRetentionPercentage(
   Iterable<QuizActivity> quizzes, {
   int? windowDays,
   DateTime? now,
 }) {
-  final quizAverages = quizzes
-      .map(
-        (quiz) => _retentionPercentage(
-          _attemptsInRecentWindow(
-            quiz.attempts,
-            windowDays: windowDays,
-            now: now,
-          ),
-        ),
-      )
-      .whereType<double>()
-      .toList(growable: false);
-  if (quizAverages.isEmpty) return null;
-
-  return quizAverages.reduce((sum, average) => sum + average) /
-      quizAverages.length;
+  final values = quizRetentionPercentages(
+    quizzes,
+    windowDays: windowDays,
+    now: now,
+  ).values;
+  if (values.isEmpty) return null;
+  return values.reduce((sum, value) => sum + value) / values.length;
 }
 
 double? quizLearningWindowAccuracyPercentage({
@@ -343,27 +360,67 @@ DateTime? _firstEligibleQuizActivityDate({
   return creationDate.isAfter(windowStart) ? creationDate : windowStart;
 }
 
+/// Improvement per quiz, keyed by quiz id. Same window/fallback rule as
+/// retention: two or more attempts in the window are preferred, older attempts
+/// are used only when the window is too sparse.
+Map<String, double> quizImprovementPercentages(
+  Iterable<QuizActivity> quizzes, {
+  int? windowDays,
+  DateTime? now,
+}) {
+  final result = <String, double>{};
+  for (final quiz in quizzes) {
+    final inWindow = windowDays == null
+        ? quiz.attempts
+        : _attemptsInRecentWindow(
+            quiz.attempts,
+            windowDays: windowDays,
+            now: now,
+          );
+    final attempts = inWindow.length >= 2 ? inWindow : quiz.attempts;
+    final value = _improvementPercentage(attempts);
+    if (value != null) result[quiz.id] = value;
+  }
+  return result;
+}
+
 double? averageQuizImprovementPercentage(
   Iterable<QuizActivity> quizzes, {
   int? windowDays,
   DateTime? now,
 }) {
-  final quizAverages = quizzes
-      .map(
-        (quiz) => _improvementPercentage(
-          _attemptsInRecentWindow(
+  final values = quizImprovementPercentages(
+    quizzes,
+    windowDays: windowDays,
+    now: now,
+  ).values;
+  if (values.isEmpty) return null;
+  return values.reduce((sum, value) => sum + value) / values.length;
+}
+
+/// First-attempt score per quiz, keyed by quiz id, for the given window.
+Map<String, double> quizFocusPercentages(
+  Iterable<QuizActivity> quizzes, {
+  int? windowDays,
+  DateTime? now,
+}) {
+  final result = <String, double>{};
+  for (final quiz in quizzes) {
+    final attempts = windowDays == null
+        ? quiz.attempts
+        : _attemptsInRecentWindow(
             quiz.attempts,
             windowDays: windowDays,
             now: now,
-          ),
-        ),
-      )
-      .whereType<double>()
-      .toList(growable: false);
-  if (quizAverages.isEmpty) return null;
-
-  return quizAverages.reduce((sum, average) => sum + average) /
-      quizAverages.length;
+          );
+    if (attempts.isEmpty) continue;
+    final first = attempts.reduce(
+      (earliest, attempt) =>
+          attempt.createdAt.isBefore(earliest.createdAt) ? attempt : earliest,
+    );
+    result[quiz.id] = first.percentage;
+  }
+  return result;
 }
 
 List<QuizScore> _attemptsInRecentWindow(

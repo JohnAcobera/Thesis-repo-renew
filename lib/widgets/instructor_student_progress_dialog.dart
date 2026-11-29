@@ -215,15 +215,14 @@ class _StudentMetricCard extends StatelessWidget {
     final description = switch (metric) {
       'Classroom average' =>
         'Average score across the student’s quiz attempts in this classroom.',
-      'Overall average' =>
-        'Average score across all quiz attempts saved by the student.',
+      '28-day average' => 'Average score across quiz attempts saved by the student in the last 28 days.',
       'Classroom completion' =>
         'Completed activities as a percentage of started classroom activities.',
-      'Accuracy' => 'Percent correct across recent quiz attempts. The chart shows recent scores.',
-      'Retention' => 'Average score across the latest two attempts for quizzes attempted twice.',
-      'Improvement' => 'Average score change between quiz retries. Positive values indicate a rise.',
-      'Consistency' => 'Percent of recent days with a completed quiz. Green bars mark quiz days.',
-      'Focus' => 'Percent correct on the first attempt for each quiz.',
+      'Accuracy' => 'Percent correct across all quiz attempts in the last 28 days. The chart shows recent scores.',
+      'Retention' => 'Average score across the latest two attempts for each quiz in the last 28 days (older attempts are used when fewer than two fall in the window).',
+      'Improvement' => 'Average score change between quiz retries in the last 28 days. Positive values indicate a rise.',
+      'Consistency' => 'Percent of days in the last 28 with a completed quiz. Green bars mark quiz days.',
+      'Focus' => 'Percent correct on the first attempt for each quiz in the last 28 days.',
       _ => 'Current result for this learning metric.',
     };
     final metricKey = switch (metric) {

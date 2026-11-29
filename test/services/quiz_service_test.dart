@@ -397,6 +397,36 @@ void main() {
     );
   });
 
+  test('retention and improvement fall back when the window is sparse', () {
+    final now = DateTime(2026, 10, 16);
+    QuizScore score(int points, int daysAgo) => QuizScore(
+      score: points,
+      totalQuestions: 10,
+      createdAt: now.subtract(Duration(days: daysAgo)),
+    );
+    final quiz = QuizActivity(
+      id: 'fallback',
+      title: 'Fallback',
+      sourceFile: 'fallback.pdf',
+      createdAt: now.subtract(const Duration(days: 40)),
+      questions: const [],
+      attempts: [score(6, 40), score(4, 30), score(8, 3)],
+    );
+
+    expect(
+      averageQuizRetentionPercentage([quiz], windowDays: 28, now: now),
+      60,
+    );
+    expect(
+      averageQuizImprovementPercentage([quiz], windowDays: 28, now: now),
+      10,
+    );
+    expect(
+      firstQuizAttemptFocusPercentage([quiz], windowDays: 28, now: now),
+      80,
+    );
+  });
+
   test('Focus uses the first attempt for each quiz', () {
     final now = DateTime.utc(2026, 10, 16);
     QuizScore score(int points, int total, int daysAgo) => QuizScore(
@@ -641,7 +671,10 @@ void main() {
           jsonEncode([_savedQuizRow()]),
           200,
           request: request,
-          headers: {'content-type': 'application/json', 'content-range': '0-0/1'},
+          headers: {
+            'content-type': 'application/json',
+            'content-range': '0-0/1',
+          },
         );
       });
       final service = QuizService(
@@ -676,11 +709,7 @@ Map<String, dynamic> _savedQuizRow() => {
     },
   ],
   'attempts': [
-    {
-      'score': 6,
-      'total_questions': 10,
-      'created_at': '2026-10-16T06:00:00Z',
-    },
+    {'score': 6, 'total_questions': 10, 'created_at': '2026-10-16T06:00:00Z'},
   ],
 };
 
