@@ -35,6 +35,18 @@ void main() {
     expect(MediaQuery.textScalerOf(context).scale(100), closeTo(100, 0.01));
   });
 
+  testWidgets('uses smooth scroll physics throughout the app', (tester) async {
+    await tester.pumpWidget(const MainApp(isConfigured: false));
+
+    final context = tester.element(
+      find.textContaining('Supabase is not configured'),
+    );
+    expect(
+      ScrollConfiguration.of(context).getScrollPhysics(context),
+      isA<BouncingScrollPhysics>(),
+    );
+  });
+
   testWidgets('applies shared app background and translucent card theme', (
     tester,
   ) async {

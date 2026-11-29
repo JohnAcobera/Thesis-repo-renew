@@ -45,6 +45,7 @@ class MainApp extends StatelessWidget {
     return MaterialApp(
       title: 'QuizForge',
       debugShowCheckedModeBanner: false,
+      scrollBehavior: const _AppScrollBehavior(),
       builder: (context, child) {
         final mediaQuery = MediaQuery.of(context);
         final content = mediaQuery.size.width < 600
@@ -193,6 +194,14 @@ class MainApp extends StatelessWidget {
           : const _ConfigurationScreen(),
     );
   }
+}
+
+class _AppScrollBehavior extends MaterialScrollBehavior {
+  const _AppScrollBehavior();
+
+  @override
+  ScrollPhysics getScrollPhysics(BuildContext context) =>
+      const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics());
 }
 
 class _SmoothPageTransitionsBuilder extends PageTransitionsBuilder {

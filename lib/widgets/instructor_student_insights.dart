@@ -235,7 +235,6 @@ class _StudentInsightsCard extends StatelessWidget {
     key: const ValueKey('instructor-low-stats-list'),
     primary: false,
     shrinkWrap: shrinkWrap,
-    physics: const ClampingScrollPhysics(),
     itemCount: insights.length,
     separatorBuilder: (_, _) => const SizedBox(height: 8),
     itemBuilder: (context, index) => _StudentInsightTile(
