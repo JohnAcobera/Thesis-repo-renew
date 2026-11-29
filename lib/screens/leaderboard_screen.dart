@@ -24,6 +24,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
   late final LeaderboardRepository _repository =
       widget.repository ?? LeaderboardService();
   int _selectedWeek = 0;
+  bool _isRefreshing = false;
   late Future<List<WeeklyLeaderboardEntry>> _standingsFuture;
 
   @override
@@ -34,6 +35,23 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
 
   Future<List<WeeklyLeaderboardEntry>> _loadStandings() =>
       _repository.weeklyLeaderboard(weekOffset: _selectedWeek);
+
+  Future<List<WeeklyLeaderboardEntry>> _refreshStandings() async {
+    try {
+      await _repository.invalidateLeaderboardCache();
+      return await _loadStandings();
+    } finally {
+      if (mounted) setState(() => _isRefreshing = false);
+    }
+  }
+
+  void _reload() {
+    if (_isRefreshing) return;
+    setState(() {
+      _isRefreshing = true;
+      _standingsFuture = _refreshStandings();
+    });
+  }
 
   void _selectWeek(int week) {
     setState(() {
@@ -77,18 +95,33 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
                     ),
                   ],
                 ),
-                _WeekSelector(
-                  selectedWeek: _selectedWeek,
-                  onWeekSelected: _selectWeek,
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      onPressed: _isRefreshing ? null : _reload,
+                      tooltip: 'Reload leaderboard',
+                      icon: _isRefreshing
+                          ? const SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: _primary,
+                              ),
+                            )
+                          : const Icon(Icons.refresh_rounded, color: _primary),
+                    ),
+                    _WeekSelector(
+                      selectedWeek: _selectedWeek,
+                      onWeekSelected: _selectWeek,
+                    ),
+                  ],
                 ),
               ],
             ),
             const SizedBox(height: 24),
-            _StandingsCard(
-              standingsFuture: _standingsFuture,
-              onRetry: () =>
-                  setState(() => _standingsFuture = _loadStandings()),
-            ),
+            _StandingsCard(standingsFuture: _standingsFuture, onRetry: _reload),
           ],
         ),
       ),
@@ -170,10 +203,8 @@ class _StandingsCard extends StatelessWidget {
       children: [
         Text(
           'Student rankings',
-          style: Theme.of(context).textTheme.titleLarge?.copyWith(
-            color: _heading,
-            fontWeight: FontWeight.w700,
-          ),
+          style: Theme.of(context).textTheme.titleLarge
+              ?.copyWith(color: _heading, fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: 16),
         FutureBuilder<List<WeeklyLeaderboardEntry>>(

@@ -938,6 +938,9 @@ class _FakeLeaderboardRepository implements LeaderboardRepository {
   final requestedWeeks = <int>[];
 
   @override
+  Future<void> invalidateLeaderboardCache() async {}
+
+  @override
   Future<List<WeeklyLeaderboardEntry>> weeklyLeaderboard({
     required int weekOffset,
   }) async {
@@ -1011,6 +1014,9 @@ class _FakeStudentClassroomRepository implements ClassroomRepository {
   @override
   Future<List<ClassroomModel>> listStudentClassrooms() async =>
       joinedCode == null ? [] : [classroom];
+
+  @override
+  Future<void> invalidateClassroomCache() async {}
 
   @override
   Future<void> deleteClassroom(String classroomId) async {}

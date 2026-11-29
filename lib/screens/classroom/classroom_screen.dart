@@ -91,12 +91,15 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
     _loadClassrooms();
   }
 
-  Future<void> _loadClassrooms() async {
+  Future<void> _loadClassrooms({bool forceRefresh = false}) async {
     setState(() {
       _isLoading = true;
       _loadError = null;
     });
     try {
+      if (forceRefresh) {
+        await _classroomService.invalidateClassroomCache();
+      }
       final classrooms = _isStudent
           ? await _classroomService.listStudentClassrooms()
           : await _classroomService.listClassrooms();
@@ -280,6 +283,7 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
   @override
   Widget build(BuildContext context) {
     final classroom = _selectedClassroom;
+    final isCompact = MediaQuery.sizeOf(context).width < 600;
     if (classroom != null) {
       return ClassroomDetailScreen(
         classroom: classroom,
@@ -312,14 +316,31 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
               ],
               Row(
                 children: [
-                  const Expanded(
+                  Expanded(
                     child: Text(
                       'Your classrooms',
                       style: TextStyle(
                         color: _heading,
-                        fontSize: 24,
+                        fontSize: isCompact ? 20 : 24,
                         fontWeight: FontWeight.w700,
                       ),
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: _isLoading
+                        ? null
+                        : () => _loadClassrooms(forceRefresh: true),
+                    tooltip: 'Reload classrooms',
+                    icon: const Icon(
+                      Icons.refresh_rounded,
+                      color: _primary,
+                      size: 20,
+                    ),
+                    padding: EdgeInsets.zero,
+                    visualDensity: VisualDensity.compact,
+                    constraints: const BoxConstraints(
+                      minWidth: 36,
+                      minHeight: 36,
                     ),
                   ),
                   FilledButton.icon(
@@ -333,8 +354,8 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
                     style: FilledButton.styleFrom(
                       backgroundColor: _primary,
                       foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
+                      padding: EdgeInsets.symmetric(
+                        horizontal: isCompact ? 12 : 16,
                         vertical: 14,
                       ),
                       shape: RoundedRectangleBorder(

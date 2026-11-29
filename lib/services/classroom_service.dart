@@ -2,6 +2,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/classroom_model.dart';
 import 'auth_service.dart';
+import 'data_cache.dart';
 
 abstract interface class ClassroomRepository {
   Future<InstructorDashboardStats> getInstructorDashboardStats();
@@ -18,6 +19,8 @@ abstract interface class ClassroomRepository {
   Future<List<ClassroomModel>> listClassrooms();
 
   Future<List<ClassroomModel>> listStudentClassrooms();
+
+  Future<void> invalidateClassroomCache();
 
   Future<ClassroomModel> joinClassroom({required String code});
 
@@ -37,6 +40,19 @@ class ClassroomService implements ClassroomRepository {
 
   final SupabaseClient _client;
   final AuthService _authService;
+
+  String _cachePrefix(String token) =>
+      'classroom:${identityHashCode(_client)}:$token:';
+
+  void _invalidateClassroomCache(String token) {
+    DataCache.invalidatePrefix(_cachePrefix(token));
+  }
+
+  @override
+  Future<void> invalidateClassroomCache() async {
+    final token = await _requireSessionToken();
+    _invalidateClassroomCache(token);
+  }
 
   @override
   Future<List<ClassroomStudentSummary>> classroomStudents(
@@ -125,6 +141,7 @@ class ClassroomService implements ClassroomRepository {
           'p_student_id': studentId,
         },
       );
+      _invalidateClassroomCache(token);
     } on PostgrestException catch (error) {
       throw ClassroomServiceException(
         _databaseMessage(
@@ -166,69 +183,81 @@ class ClassroomService implements ClassroomRepository {
   @override
   Future<List<ClassroomModel>> listClassrooms() async {
     final token = await _requireSessionToken();
-    try {
-      final response = await _client.rpc<List<dynamic>>(
-        'list_instructor_classrooms',
-        params: {'p_session_token': token},
-      );
-      return response
-          .map(
-            (classroom) => ClassroomModel.fromJson(
-              Map<String, dynamic>.from(classroom as Map),
+    return DataCache.read<List<ClassroomModel>>(
+      key: '${_cachePrefix(token)}instructor-list',
+      ttl: null,
+      loader: () async {
+        try {
+          final response = await _client.rpc<List<dynamic>>(
+            'list_instructor_classrooms',
+            params: {'p_session_token': token},
+          );
+          return response
+              .map(
+                (classroom) => ClassroomModel.fromJson(
+                  Map<String, dynamic>.from(classroom as Map),
+                ),
+              )
+              .toList(growable: false);
+        } on PostgrestException catch (error) {
+          throw ClassroomServiceException(
+            _databaseMessage(
+              error,
+              failureMessage:
+                  'Your classrooms could not be loaded. Please try again.',
             ),
-          )
-          .toList(growable: false);
-    } on PostgrestException catch (error) {
-      throw ClassroomServiceException(
-        _databaseMessage(
-          error,
-          failureMessage:
-              'Your classrooms could not be loaded. Please try again.',
-        ),
-      );
-    } on FormatException {
-      throw const ClassroomServiceException(
-        'The classroom list could not be read. Please try again.',
-      );
-    } on TypeError {
-      throw const ClassroomServiceException(
-        'The classroom list could not be read. Please try again.',
-      );
-    }
+          );
+        } on FormatException {
+          throw const ClassroomServiceException(
+            'The classroom list could not be read. Please try again.',
+          );
+        } on TypeError {
+          throw const ClassroomServiceException(
+            'The classroom list could not be read. Please try again.',
+          );
+        }
+      },
+    );
   }
 
   @override
   Future<List<ClassroomModel>> listStudentClassrooms() async {
     final token = await _requireSessionToken();
-    try {
-      final response = await _client.rpc<List<dynamic>>(
-        'list_student_classrooms',
-        params: {'p_session_token': token},
-      );
-      return response
-          .map(
-            (classroom) => ClassroomModel.fromJson(
-              Map<String, dynamic>.from(classroom as Map),
+    return DataCache.read<List<ClassroomModel>>(
+      key: '${_cachePrefix(token)}student-list',
+      ttl: null,
+      loader: () async {
+        try {
+          final response = await _client.rpc<List<dynamic>>(
+            'list_student_classrooms',
+            params: {'p_session_token': token},
+          );
+          return response
+              .map(
+                (classroom) => ClassroomModel.fromJson(
+                  Map<String, dynamic>.from(classroom as Map),
+                ),
+              )
+              .toList(growable: false);
+        } on PostgrestException catch (error) {
+          throw ClassroomServiceException(
+            _databaseMessage(
+              error,
+              failureMessage:
+                  'Your classrooms could not be loaded. Please try again.',
             ),
-          )
-          .toList(growable: false);
-    } on PostgrestException catch (error) {
-      throw ClassroomServiceException(
-        _databaseMessage(
-          error,
-          failureMessage:
-              'Your classrooms could not be loaded. Please try again.',
-        ),
-      );
-    } on FormatException {
-      throw const ClassroomServiceException(
-        'The classroom list could not be read. Please try again.',
-      );
-    } on TypeError {
-      throw const ClassroomServiceException(
-        'The classroom list could not be read. Please try again.',
-      );
-    }
+          );
+        } on FormatException {
+          throw const ClassroomServiceException(
+            'The classroom list could not be read. Please try again.',
+          );
+        } on TypeError {
+          throw const ClassroomServiceException(
+            'The classroom list could not be read. Please try again.',
+          );
+        }
+      },
+    );
   }
 
   @override
@@ -239,6 +268,7 @@ class ClassroomService implements ClassroomRepository {
         'join_classroom',
         params: {'p_session_token': token, 'p_code': code.trim().toUpperCase()},
       );
+      _invalidateClassroomCache(token);
       return ClassroomModel.fromJson(response);
     } on PostgrestException catch (error) {
       throw ClassroomServiceException(
@@ -275,6 +305,7 @@ class ClassroomService implements ClassroomRepository {
           'p_icon_key': iconKey,
         },
       );
+      _invalidateClassroomCache(token);
       return ClassroomModel.fromJson(response);
     } on PostgrestException catch (error) {
       throw ClassroomServiceException(
@@ -303,6 +334,7 @@ class ClassroomService implements ClassroomRepository {
         'delete_instructor_classroom',
         params: {'p_session_token': token, 'p_classroom_id': classroomId},
       );
+      _invalidateClassroomCache(token);
     } on PostgrestException catch (error) {
       throw ClassroomServiceException(
         _databaseMessage(

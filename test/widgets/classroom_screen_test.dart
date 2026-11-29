@@ -76,6 +76,59 @@ void main() {
     expect(find.text('Your classrooms'), findsOneWidget);
   });
 
+  testWidgets('reload button fetches the classroom list again', (tester) async {
+    final repository = _FakeClassroomRepository();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ClassroomScreen(
+          user: const UserModel(
+            id: 1,
+            fullName: 'Instructor Name',
+            email: 'instructor@example.com',
+            role: 'instructor',
+          ),
+          classroomService: repository,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(repository.instructorClassroomListCalls, 1);
+    expect(repository.cacheInvalidationCalls, 0);
+
+    await tester.tap(find.byTooltip('Reload classrooms'));
+    await tester.pumpAndSettle();
+
+    expect(repository.instructorClassroomListCalls, 2);
+    expect(repository.cacheInvalidationCalls, 1);
+  });
+
+  testWidgets('student reload button refreshes student memberships', (
+    tester,
+  ) async {
+    final repository = _FakeClassroomRepository();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ClassroomScreen(
+          user: const UserModel(
+            id: 2,
+            fullName: 'Student Name',
+            email: 'student@example.com',
+            role: 'student',
+          ),
+          classroomService: repository,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(repository.studentClassroomListCalls, 1);
+
+    await tester.tap(find.byTooltip('Reload classrooms'));
+    await tester.pumpAndSettle();
+
+    expect(repository.studentClassroomListCalls, 2);
+    expect(repository.cacheInvalidationCalls, 1);
+  });
+
   testWidgets('instructor can create a classroom and view its saved code', (
     tester,
   ) async {
@@ -441,6 +494,9 @@ class _FakeClassroomRepository implements ClassroomRepository {
   final List<ClassroomModel> classrooms = [];
   final List<ClassroomStudentSummary> students = [];
   final List<int> removedStudents = [];
+  int instructorClassroomListCalls = 0;
+  int studentClassroomListCalls = 0;
+  int cacheInvalidationCalls = 0;
   int totalStudentCount = 0;
   String? createdName;
   String? createdSubject;
@@ -494,11 +550,21 @@ class _FakeClassroomRepository implements ClassroomRepository {
   }
 
   @override
-  Future<List<ClassroomModel>> listClassrooms() async => classrooms.toList();
+  Future<List<ClassroomModel>> listClassrooms() async {
+    instructorClassroomListCalls++;
+    return classrooms.toList();
+  }
 
   @override
-  Future<List<ClassroomModel>> listStudentClassrooms() async =>
-      classrooms.toList();
+  Future<List<ClassroomModel>> listStudentClassrooms() async {
+    studentClassroomListCalls++;
+    return classrooms.toList();
+  }
+
+  @override
+  Future<void> invalidateClassroomCache() async {
+    cacheInvalidationCalls++;
+  }
 
   @override
   Future<void> deleteClassroom(String classroomId) async {

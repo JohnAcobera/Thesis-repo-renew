@@ -526,6 +526,9 @@ class _FakeClassroomRepository implements ClassroomRepository {
   Future<List<ClassroomModel>> listStudentClassrooms() async => [];
 
   @override
+  Future<void> invalidateClassroomCache() async {}
+
+  @override
   Future<void> deleteClassroom(String classroomId) async {}
 }
 

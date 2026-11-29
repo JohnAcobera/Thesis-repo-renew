@@ -16,12 +16,13 @@ class DataCache {
   static Future<T> read<T>({
     required String key,
     required Future<T> Function() loader,
-    Duration ttl = const Duration(minutes: 2),
+    Duration? ttl = const Duration(minutes: 2),
   }) async {
     final cached = _entries[key];
     if (cached != null) {
       if (cached.completedAt != null &&
-          DateTime.now().difference(cached.completedAt!) < ttl) {
+          (ttl == null ||
+              DateTime.now().difference(cached.completedAt!) < ttl)) {
         return cached.value as T;
       }
       if (cached.completedAt == null && cached.future != null) {
