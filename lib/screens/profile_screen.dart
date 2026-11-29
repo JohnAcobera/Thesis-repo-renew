@@ -23,6 +23,7 @@ class ProfileScreen extends StatefulWidget {
     required this.email,
     this.role = 'student',
     this.createdAt,
+    this.embedded = false,
     this.onMenuSelected,
     this.onInstructorMenuSelected,
     this.streakDays,
@@ -39,6 +40,7 @@ class ProfileScreen extends StatefulWidget {
   final String email;
   final String role;
   final DateTime? createdAt;
+  final bool embedded;
   final ValueChanged<StudentMenuItem>? onMenuSelected;
   final ValueChanged<InstructorMenuItem>? onInstructorMenuSelected;
   final Set<DateTime>? streakDays;
@@ -75,29 +77,33 @@ class _ProfileScreenState extends State<ProfileScreen> {
       await (widget.achievementService ?? AchievementService()).earnedBadges();
 
   @override
-  Widget build(BuildContext context) => _isInstructor
-      ? _buildInstructorScaffold()
-      : StudentScaffold(
-          title: 'Profile',
-          username: widget.username,
-          email: widget.email,
-          role: _displayRole,
-          selectedMenu: StudentMenuItem.profile,
-          todoRepository: widget.todoRepository,
-          todoOwnerId: widget.todoOwnerId,
-          notificationRepository: widget.notificationRepository,
-          onMenuSelected: (item) {
-            if (item == StudentMenuItem.dashboard ||
-                item == StudentMenuItem.classroom ||
-                item == StudentMenuItem.leaderboard ||
-                item == StudentMenuItem.inventory) {
-              final callback = widget.onMenuSelected;
-              Navigator.of(context).popUntil((route) => route.isFirst);
-              callback?.call(item);
-            }
-          },
-          body: _buildProfileContent(),
-        );
+  Widget build(BuildContext context) {
+    if (widget.embedded) return _buildProfileContent();
+
+    return _isInstructor
+        ? _buildInstructorScaffold()
+        : StudentScaffold(
+            title: 'Profile',
+            username: widget.username,
+            email: widget.email,
+            role: _displayRole,
+            selectedMenu: StudentMenuItem.profile,
+            todoRepository: widget.todoRepository,
+            todoOwnerId: widget.todoOwnerId,
+            notificationRepository: widget.notificationRepository,
+            onMenuSelected: (item) {
+              if (item == StudentMenuItem.dashboard ||
+                  item == StudentMenuItem.classroom ||
+                  item == StudentMenuItem.leaderboard ||
+                  item == StudentMenuItem.inventory) {
+                final callback = widget.onMenuSelected;
+                Navigator.of(context).popUntil((route) => route.isFirst);
+                callback?.call(item);
+              }
+            },
+            body: _buildProfileContent(),
+          );
+  }
 
   Widget _buildInstructorScaffold() => Scaffold(
     backgroundColor: Colors.transparent,
@@ -119,9 +125,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
     ),
     body: LayoutBuilder(
       builder: (context, constraints) {
-        final emailStyle = Theme.of(
-          context,
-        ).textTheme.bodyMedium?.copyWith(color: const Color(0xFF765C4F));
+        final emailStyle = Theme.of(context).textTheme.bodyMedium
+            ?.copyWith(color: const Color(0xFF765C4F));
         final emailPainter = TextPainter(
           text: TextSpan(text: widget.email, style: emailStyle),
           textDirection: Directionality.of(context),
@@ -533,9 +538,8 @@ class _LearningMetricsGrid extends StatelessWidget {
       for (final quiz in quizzes)
         for (final attempt in quiz.attempts)
           if (firstEligibleDate != null &&
-              !_calendarDate(
-                attempt.createdAt.toLocal(),
-              ).isBefore(firstEligibleDate) &&
+              !_calendarDate(attempt.createdAt.toLocal())
+                  .isBefore(firstEligibleDate) &&
               !_calendarDate(attempt.createdAt.toLocal()).isAfter(today))
             attempt,
     ]..sort((first, second) => first.createdAt.compareTo(second.createdAt));
@@ -590,8 +594,7 @@ class _LearningMetricsGrid extends StatelessWidget {
       _LearningMetric(
         title: 'Accuracy',
         value: _formatPercentage(accuracy),
-        description:
-            'Percent correct across all quiz attempts in the last 28 days (or since you joined, if newer). The line shows recent attempt scores.',
+        description: 'Percent correct across all quiz attempts in the last 28 days (or since you joined, if newer). The line shows recent attempt scores.',
         samples: _lastSamples(
           recentAttempts.map((attempt) => attempt.percentage),
         ),
@@ -601,8 +604,7 @@ class _LearningMetricsGrid extends StatelessWidget {
       _LearningMetric(
         title: 'Retention',
         value: _formatPercentage(retention),
-        description:
-            'Average score across the two latest attempts for each quiz. Bars show each quiz; quizzes with fewer than two attempts are skipped.',
+        description: 'Average score across the two latest attempts for each quiz. Bars show each quiz; quizzes with fewer than two attempts are skipped.',
         samples: _lastSamples(
           orderedRetention.map((quiz) => quiz.retentionPercentage!),
         ),
@@ -612,8 +614,7 @@ class _LearningMetricsGrid extends StatelessWidget {
       _LearningMetric(
         title: 'Improvement',
         value: _formatImprovement(improvement),
-        description:
-            'Average score change between retries. Each bar is one quiz: above the line means scores improved; below means they dropped.',
+        description: 'Average score change between retries. Each bar is one quiz: above the line means scores improved; below means they dropped.',
         samples: _lastSamples(
           orderedImprovement.map((quiz) => quiz.improvementPercentage!),
         ),
@@ -623,8 +624,7 @@ class _LearningMetricsGrid extends StatelessWidget {
       _LearningMetric(
         title: 'Consistency',
         value: _formatPercentage(consistency),
-        description:
-            'Percent of days you completed a quiz in the last 28 days (or since you joined, if newer). Green bars mark quiz days.',
+        description: 'Percent of days you completed a quiz in the last 28 days (or since you joined, if newer). Green bars mark quiz days.',
         samples: consistencySamples,
         kind: LearningMetricChartKind.activity,
         color: const Color(0xFF42A765),
@@ -632,8 +632,7 @@ class _LearningMetricsGrid extends StatelessWidget {
       _LearningMetric(
         title: 'Focus',
         value: _formatPercentage(focus),
-        description:
-            'Percent correct on your first attempt at each quiz. Bars show your first-attempt scores.',
+        description: 'Percent correct on your first attempt at each quiz. Bars show your first-attempt scores.',
         samples: _lastSamples(
           orderedFocus.map((quiz) => quiz.firstAttempt!.percentage),
         ),
@@ -964,20 +963,17 @@ class _LearnerPointsTooltip extends StatelessWidget {
         TextSpan(text: 'HOW TO EARN LEARNER POINTS\n\n', style: _headingStyle),
         TextSpan(text: 'DAILY LOGIN STREAK\n', style: _headingStyle),
         TextSpan(
-          text:
-              'Earn 100 LP on day 1, increasing by 100 LP per consecutive day, up to 700 LP per day. Missing a day resets the streak.\n\n',
+          text: 'Earn 100 LP on day 1, increasing by 100 LP per consecutive day, up to 700 LP per day. Missing a day resets the streak.\n\n',
           style: _bodyStyle,
         ),
         TextSpan(text: 'QUIZ ATTEMPTS\n', style: _headingStyle),
         TextSpan(
-          text:
-              'Every attempt earns LP equal to your rounded score percentage. The first attempt on a quiz adds 50 LP; the second adds 25 LP.\n\n',
+          text: 'Every attempt earns LP equal to your rounded score percentage. The first attempt on a quiz adds 50 LP; the second adds 25 LP.\n\n',
           style: _bodyStyle,
         ),
         TextSpan(text: 'PERFECT QUIZ\n', style: _headingStyle),
         TextSpan(
-          text:
-              'Earn a one-time 150 LP bonus the first time you get every question correct on a quiz.\n\n',
+          text: 'Earn a one-time 150 LP bonus the first time you get every question correct on a quiz.\n\n',
           style: _bodyStyle,
         ),
         TextSpan(

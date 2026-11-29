@@ -265,8 +265,9 @@ void main() {
       'instructor_todo_reminder_read_12_task-1': true,
       'instructor_todo_reminder_seen_12_task-1': '2026-11-27T09:00:00.000',
     });
+    final cloudStore = _FakeTodoCloudStore();
     final service = _service(
-      cloudStore: _FakeTodoCloudStore(),
+      cloudStore: cloudStore,
       legacyKeyStore: _FakeLegacyTodoKeyStore(),
       sessionToken: 'instructor-session',
     );
@@ -278,6 +279,40 @@ void main() {
     expect(
       await service.reminderFirstSeen(12, 'todo-reminder:task-1:due-today'),
       DateTime.parse('2026-11-27T09:00:00.000'),
+    );
+    expect(
+      cloudStore
+          .reminderStates['instructor-session:todo-reminder:task-1:overdue']!
+          .isRead,
+      isTrue,
+    );
+    expect(
+      cloudStore
+          .reminderStates['instructor-session:todo-reminder:task-1:due-today']!
+          .firstSeenAt,
+      DateTime.parse('2026-11-27T09:00:00.000'),
+    );
+  });
+
+  test('reminder read state is shared between service instances', () async {
+    SharedPreferences.setMockInitialValues({});
+    final cloudStore = _FakeTodoCloudStore();
+    final firstService = _service(
+      cloudStore: cloudStore,
+      legacyKeyStore: _FakeLegacyTodoKeyStore(),
+      sessionToken: 'shared-session',
+    );
+    final secondService = _service(
+      cloudStore: cloudStore,
+      legacyKeyStore: _FakeLegacyTodoKeyStore(),
+      sessionToken: 'shared-session',
+    );
+
+    await firstService.markReminderRead(12, 'todo-reminder:task-1:due-today');
+
+    expect(
+      await secondService.isReminderRead(12, 'todo-reminder:task-1:due-today'),
+      isTrue,
     );
   });
 
@@ -303,8 +338,10 @@ InstructorTodoService _service({
   sessionTokenProvider: _FakeTodoSessionTokenProvider(sessionToken),
 );
 
-class _FakeTodoCloudStore implements TodoCloudStore {
+class _FakeTodoCloudStore
+    implements TodoCloudStore, TodoReminderReadCloudStore {
   final Map<String, String> values = {};
+  final Map<String, TodoReminderState> reminderStates = {};
 
   @override
   Future<String?> load(String sessionToken) async => values[sessionToken];
@@ -312,6 +349,46 @@ class _FakeTodoCloudStore implements TodoCloudStore {
   @override
   Future<void> save(String sessionToken, String tasks) async {
     values[sessionToken] = tasks;
+  }
+
+  String _key(String sessionToken, String notificationId) =>
+      '$sessionToken:$notificationId';
+
+  @override
+  Future<TodoReminderState> reminderState(
+    String sessionToken,
+    String notificationId,
+  ) async =>
+      reminderStates[_key(sessionToken, notificationId)] ??
+      const TodoReminderState(isRead: false);
+
+  @override
+  Future<void> markReminderRead(
+    String sessionToken,
+    String notificationId,
+  ) async {
+    final key = _key(sessionToken, notificationId);
+    final current =
+        reminderStates[key] ?? const TodoReminderState(isRead: false);
+    reminderStates[key] = TodoReminderState(
+      isRead: true,
+      firstSeenAt: current.firstSeenAt,
+    );
+  }
+
+  @override
+  Future<void> recordReminderSeen(
+    String sessionToken,
+    String notificationId,
+    DateTime seenAt,
+  ) async {
+    final key = _key(sessionToken, notificationId);
+    final current =
+        reminderStates[key] ?? const TodoReminderState(isRead: false);
+    reminderStates[key] = TodoReminderState(
+      isRead: current.isRead,
+      firstSeenAt: current.firstSeenAt ?? seenAt,
+    );
   }
 }
 

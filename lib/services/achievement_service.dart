@@ -2,6 +2,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/achievement_badge.dart';
 import 'auth_service.dart';
+import 'data_cache.dart';
 
 abstract interface class AchievementRepository {
   Future<Set<String>> earnedBadges();
@@ -24,43 +25,50 @@ class AchievementService implements AchievementRepository {
       );
     }
 
-    try {
-      final rows = await _client.rpc<List<dynamic>>(
-        'get_student_achievement_badges',
-        params: {'p_session_token': token},
-      );
-      final earned = <String>{};
-      for (final row in rows) {
-        final badgeRow = Map<String, dynamic>.from(row as Map);
-        final badge = badgeRow['badge_id'];
-        if (badge is! String ||
-            !AchievementBadge.all.any((item) => item.id == badge)) {
-          throw const FormatException('An achievement badge was invalid.');
-        }
-        if (!badgeRow.containsKey('earned_at')) {
-          throw const FormatException('An achievement badge was invalid.');
-        }
-        final earnedAt = badgeRow['earned_at'];
-        if (earnedAt != null) {
-          if (earnedAt is! String) {
-            throw const FormatException('An achievement badge was invalid.');
+    return DataCache.read<Set<String>>(
+      key: 'achievement:${identityHashCode(_client)}:$token',
+      loader: () async {
+        try {
+          final rows = await _client.rpc<List<dynamic>>(
+            'get_student_achievement_badges',
+            params: {'p_session_token': token},
+          );
+          final earned = <String>{};
+          for (final row in rows) {
+            final badgeRow = Map<String, dynamic>.from(row as Map);
+            final badge = badgeRow['badge_id'];
+            if (badge is! String ||
+                !AchievementBadge.all.any((item) => item.id == badge)) {
+              throw const FormatException('An achievement badge was invalid.');
+            }
+            if (!badgeRow.containsKey('earned_at')) {
+              throw const FormatException('An achievement badge was invalid.');
+            }
+            final earnedAt = badgeRow['earned_at'];
+            if (earnedAt != null) {
+              if (earnedAt is! String) {
+                throw const FormatException(
+                  'An achievement badge was invalid.',
+                );
+              }
+              DateTime.parse(earnedAt);
+              earned.add(badge);
+            }
           }
-          DateTime.parse(earnedAt);
-          earned.add(badge);
+          return earned;
+        } on PostgrestException catch (error) {
+          throw AchievementServiceException(_databaseMessage(error));
+        } on FormatException {
+          throw const AchievementServiceException(
+            'Your achievements could not be read. Please try again.',
+          );
+        } on TypeError {
+          throw const AchievementServiceException(
+            'Your achievements could not be read. Please try again.',
+          );
         }
-      }
-      return earned;
-    } on PostgrestException catch (error) {
-      throw AchievementServiceException(_databaseMessage(error));
-    } on FormatException {
-      throw const AchievementServiceException(
-        'Your achievements could not be read. Please try again.',
-      );
-    } on TypeError {
-      throw const AchievementServiceException(
-        'Your achievements could not be read. Please try again.',
-      );
-    }
+      },
+    );
   }
 
   Future<AchievementCapture<T>> captureNewBadges<T>(
@@ -68,6 +76,12 @@ class AchievementService implements AchievementRepository {
   ) async {
     Set<String>? earnedBefore;
     String? errorMessage;
+    final token = await _authService.getSessionToken();
+    if (token != null && token.isNotEmpty) {
+      DataCache.invalidatePrefix(
+        'achievement:${identityHashCode(_client)}:$token',
+      );
+    }
     try {
       earnedBefore = await earnedBadges();
     } on AchievementServiceException catch (error) {
@@ -81,6 +95,11 @@ class AchievementService implements AchievementRepository {
       return AchievementCapture(value: result, errorMessage: errorMessage);
     }
 
+    if (token != null && token.isNotEmpty) {
+      DataCache.invalidatePrefix(
+        'achievement:${identityHashCode(_client)}:$token',
+      );
+    }
     try {
       final earnedAfter = await earnedBadges();
       return AchievementCapture(

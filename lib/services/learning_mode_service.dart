@@ -1,6 +1,7 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'auth_service.dart';
+import 'data_cache.dart';
 
 enum LearningActivityType { flashcards, matching }
 
@@ -170,35 +171,52 @@ class LearningModeService {
   final SupabaseClient _client;
   final AuthService _authService;
 
+  String _cachePrefix(String token) =>
+      'learning:${identityHashCode(_client)}:$token:';
+
+  void _invalidateInventory(String token) {
+    DataCache.invalidatePrefix(_cachePrefix(token));
+  }
+
+  Future<void> invalidateInventoryCache() async {
+    final token = await _requireSessionToken();
+    _invalidateInventory(token);
+  }
+
   Future<Set<String>> inventoryFavorites() async {
     final token = await _requireSessionToken();
-    try {
-      final response = await _client.rpc<List<dynamic>>(
-        'list_learning_inventory_favorites',
-        params: {'p_session_token': token},
-      );
-      return response.map((item) {
-        final favorite = Map<String, dynamic>.from(item as Map);
-        final type = favorite['item_type'];
-        final id = favorite['item_id'];
-        if (type is! String || id is! String) {
-          throw const FormatException('A saved favorite was invalid.');
+    return DataCache.read<Set<String>>(
+      key: '${_cachePrefix(token)}favorites',
+      loader: () async {
+        try {
+          final response = await _client.rpc<List<dynamic>>(
+            'list_learning_inventory_favorites',
+            params: {'p_session_token': token},
+          );
+          return response.map((item) {
+            final favorite = Map<String, dynamic>.from(item as Map);
+            final type = favorite['item_type'];
+            final id = favorite['item_id'];
+            if (type is! String || id is! String) {
+              throw const FormatException('A saved favorite was invalid.');
+            }
+            return inventoryFavoriteKey(type, id);
+          }).toSet();
+        } on PostgrestException catch (error) {
+          throw LearningModeServiceException(
+            _sessionAwareMessage(error, 'Your favorites could not be loaded.'),
+          );
+        } on FormatException {
+          throw const LearningModeServiceException(
+            'Your favorites could not be read.',
+          );
+        } on TypeError {
+          throw const LearningModeServiceException(
+            'Your favorites could not be read.',
+          );
         }
-        return inventoryFavoriteKey(type, id);
-      }).toSet();
-    } on PostgrestException catch (error) {
-      throw LearningModeServiceException(
-        _sessionAwareMessage(error, 'Your favorites could not be loaded.'),
-      );
-    } on FormatException {
-      throw const LearningModeServiceException(
-        'Your favorites could not be read.',
-      );
-    } on TypeError {
-      throw const LearningModeServiceException(
-        'Your favorites could not be read.',
-      );
-    }
+      },
+    );
   }
 
   Future<void> setInventoryFavorite({
@@ -222,6 +240,7 @@ class LearningModeService {
           'p_is_favorite': isFavorite,
         },
       );
+      _invalidateInventory(token);
     } on PostgrestException catch (error) {
       throw LearningModeServiceException(
         _sessionAwareMessage(
@@ -345,7 +364,7 @@ class LearningModeService {
   }) async {
     final token = await _requireSessionToken();
     try {
-      return await _client.rpc<String>(
+      final itemId = await _client.rpc<String>(
         'save_learning_inventory_item',
         params: {
           'p_session_token': token,
@@ -355,6 +374,8 @@ class LearningModeService {
           'p_content': content,
         },
       );
+      _invalidateInventory(token);
+      return itemId;
     } on PostgrestException catch (error) {
       throw LearningModeServiceException(
         _sessionAwareMessage(
@@ -381,6 +402,8 @@ class LearningModeService {
           'p_total_items': totalItems,
         },
       );
+      _invalidateInventory(token);
+      AuthService.invalidateProfileCache(token);
     } on PostgrestException catch (error) {
       throw LearningModeServiceException(
         _sessionAwareMessage(
@@ -393,34 +416,39 @@ class LearningModeService {
 
   Future<List<LearningInventoryItem>> inventoryItems() async {
     final token = await _requireSessionToken();
-    try {
-      final response = await _client.rpc<List<dynamic>>(
-        'list_learning_inventory_items',
-        params: {'p_session_token': token},
-      );
-      return response
-          .map(
-            (item) => LearningInventoryItem.fromJson(
-              Map<String, dynamic>.from(item as Map),
+    return DataCache.read<List<LearningInventoryItem>>(
+      key: '${_cachePrefix(token)}items',
+      loader: () async {
+        try {
+          final response = await _client.rpc<List<dynamic>>(
+            'list_learning_inventory_items',
+            params: {'p_session_token': token},
+          );
+          return response
+              .map(
+                (item) => LearningInventoryItem.fromJson(
+                  Map<String, dynamic>.from(item as Map),
+                ),
+              )
+              .toList(growable: false);
+        } on PostgrestException catch (error) {
+          throw LearningModeServiceException(
+            _sessionAwareMessage(
+              error,
+              'Your learning inventory could not be loaded. Please try again.',
             ),
-          )
-          .toList(growable: false);
-    } on PostgrestException catch (error) {
-      throw LearningModeServiceException(
-        _sessionAwareMessage(
-          error,
-          'Your learning inventory could not be loaded. Please try again.',
-        ),
-      );
-    } on FormatException {
-      throw const LearningModeServiceException(
-        'Your learning inventory could not be read.',
-      );
-    } on TypeError {
-      throw const LearningModeServiceException(
-        'Your learning inventory could not be read.',
-      );
-    }
+          );
+        } on FormatException {
+          throw const LearningModeServiceException(
+            'Your learning inventory could not be read.',
+          );
+        } on TypeError {
+          throw const LearningModeServiceException(
+            'Your learning inventory could not be read.',
+          );
+        }
+      },
+    );
   }
 
   Future<String> _requireSessionToken() async {

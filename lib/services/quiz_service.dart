@@ -449,11 +449,16 @@ class QuizService implements QuizRepository {
   // de-duplication has to live at class level. Keyed by client + token so
   // tests and account switches never share cached data.
   static final Map<(SupabaseClient, String), _RecentAttemptsEntry>
-      _recentAttemptsCache = {};
+  _recentAttemptsCache = {};
   static const _recentAttemptsTtl = Duration(seconds: 30);
 
   void _invalidateRecentAttempts() =>
       _recentAttemptsCache.removeWhere((key, _) => key.$1 == _client);
+
+  Future<void> invalidateRecentAttemptsCache() async {
+    final token = await _requireSessionToken();
+    _recentAttemptsCache.remove((_client, token));
+  }
 
   Future<int> learnerPointsForAttempt({required String quizId}) async {
     final token = await _requireSessionToken();
@@ -494,6 +499,7 @@ class QuizService implements QuizRepository {
         },
       );
       _invalidateRecentAttempts();
+      AuthService.invalidateProfileCache(token);
       return quizId;
     } on PostgrestException catch (error) {
       throw QuizServiceException(
@@ -639,6 +645,7 @@ class QuizService implements QuizRepository {
         },
       );
       _invalidateRecentAttempts();
+      AuthService.invalidateProfileCache(token);
       return savedQuizId;
     } on PostgrestException catch (error) {
       throw QuizServiceException(

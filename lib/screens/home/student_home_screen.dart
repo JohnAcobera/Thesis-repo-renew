@@ -127,6 +127,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen>
         'record_user_activity_day',
         params: {'p_session_token': token},
       );
+      AuthService.invalidateProfileCache(token);
       if (mounted) {
         setState(() => _activityRevision++);
       }
@@ -181,26 +182,8 @@ class _StudentHomeScreenState extends State<StudentHomeScreen>
       );
     }
 
-    void openProfileScreen() {
-      Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => ProfileScreen(
-            username: user.fullName,
-            email: user.email,
-            role: user.role,
-            createdAt: user.createdAt,
-            todoRepository: _todoRepository,
-            todoOwnerId: user.id,
-            notificationRepository: _notificationRepository,
-            onMenuSelected: _selectMenuItem,
-          ),
-        ),
-      );
-    }
-
     void onMenuSelected(StudentMenuItem item) {
       _selectMenuItem(item);
-      if (item == StudentMenuItem.profile) openProfileScreen();
     }
 
     return StudentScaffold(
@@ -210,6 +193,8 @@ class _StudentHomeScreenState extends State<StudentHomeScreen>
           ? 'Weekly Leaderboard'
           : _selectedMenu == StudentMenuItem.inventory
           ? 'Inventory'
+          : _selectedMenu == StudentMenuItem.profile
+          ? 'Profile'
           : 'Student Dashboard',
       username: user.fullName,
       email: user.email,
@@ -233,6 +218,18 @@ class _StudentHomeScreenState extends State<StudentHomeScreen>
               notificationRepository: _notificationRepository,
               todoRepository: _todoRepository,
               achievementService: _achievementServiceFor(user.role),
+            )
+          : _selectedMenu == StudentMenuItem.profile
+          ? ProfileScreen(
+              username: user.fullName,
+              email: user.email,
+              role: user.role,
+              createdAt: user.createdAt,
+              todoRepository: _todoRepository,
+              todoOwnerId: user.id,
+              notificationRepository: _notificationRepository,
+              onMenuSelected: _selectMenuItem,
+              embedded: true,
             )
           : _selectedMenu == StudentMenuItem.classroom
           ? ClassroomScreen(
@@ -307,7 +304,8 @@ class _StudentHomeScreenState extends State<StudentHomeScreen>
     if (item == StudentMenuItem.dashboard ||
         item == StudentMenuItem.classroom ||
         item == StudentMenuItem.leaderboard ||
-        item == StudentMenuItem.inventory) {
+        item == StudentMenuItem.inventory ||
+        item == StudentMenuItem.profile) {
       setState(() {
         _selectedMenu = item;
       });
@@ -910,8 +908,7 @@ class _WideStudentDashboard extends StatelessWidget {
                 key: _DashboardPanel.quizCreationPanelKey,
                 icon: Icons.quiz_outlined,
                 title: 'Create your own quiz',
-                description:
-                    'Turn your study materials into a personalized practice quiz.',
+                description: 'Turn your study materials into a personalized practice quiz.',
                 actionLabel: 'Generate a quiz',
                 onAction: onImportSelected,
                 secondaryActionLabel: 'Generate content',
@@ -1075,87 +1072,87 @@ class _RecentActivityContentState extends State<_RecentActivityContent> {
   }
 
   @override
-  Widget build(
-    BuildContext context,
-  ) => FutureBuilder<(List<QuizActivity>, List<LearningInventoryItem>)>(
-    future: _activities,
-    builder: (context, snapshot) {
-      if (snapshot.connectionState == ConnectionState.waiting) {
-        return const Padding(
-          padding: EdgeInsets.symmetric(vertical: 24),
-          child: Center(
-            child: CircularProgressIndicator(color: Color(0xFFF4773C)),
-          ),
-        );
-      }
-      if (snapshot.hasError) {
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Could not load recent activity. Please try again.',
-              style: const TextStyle(color: Color(0xFF725F53), height: 1.4),
-            ),
-            TextButton.icon(
-              onPressed: _retry,
-              icon: const Icon(Icons.refresh_rounded),
-              label: const Text('Try again'),
-            ),
-          ],
-        );
-      }
-
-      final quizzes = snapshot.data?.$1 ?? const <QuizActivity>[];
-      final studyItems =
-          snapshot.data?.$2
-              .where((item) => item.attempts.isNotEmpty)
-              .toList(growable: false) ??
-          const <LearningInventoryItem>[];
-      final reviewSuggestion = _selectReviewSuggestion(quizzes, studyItems);
-      final activities = <Object>[...quizzes, ...studyItems]
-        ..sort((first, second) {
-          final firstDate = first is QuizActivity
-              ? first.latestAttempt?.createdAt ?? first.createdAt
-              : (first as LearningInventoryItem).lastActivity;
-          final secondDate = second is QuizActivity
-              ? second.latestAttempt?.createdAt ?? second.createdAt
-              : (second as LearningInventoryItem).lastActivity;
-          return secondDate.compareTo(firstDate);
-        });
-
-      return ListView(
-        shrinkWrap: !widget.scrollable,
-        physics: widget.scrollable
-            ? null
-            : const NeverScrollableScrollPhysics(),
-        padding: EdgeInsets.zero,
-        children: [
-          if (reviewSuggestion != null) ...[
-            _buildReviewSuggestion(reviewSuggestion),
-            const Divider(height: 1, color: Color(0xFFE8D7C2)),
-          ],
-          if (activities.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 12),
-              child: Text(
-                'No learning activity yet. Complete a quiz or study session and it will appear here.',
-                style: TextStyle(color: Color(0xFF725F53)),
+  Widget build(BuildContext context) =>
+      FutureBuilder<(List<QuizActivity>, List<LearningInventoryItem>)>(
+        future: _activities,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Padding(
+              padding: EdgeInsets.symmetric(vertical: 24),
+              child: Center(
+                child: CircularProgressIndicator(color: Color(0xFFF4773C)),
               ),
-            )
-          else
-            for (var index = 0; index < activities.length; index++) ...[
-              if (index > 0) const Divider(height: 1, color: Color(0xFFE8D7C2)),
-              if (activities[index] is LearningInventoryItem)
-                _buildStudyModeActivity(
-                  activities[index] as LearningInventoryItem,
+            );
+          }
+          if (snapshot.hasError) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Could not load recent activity. Please try again.',
+                  style: const TextStyle(color: Color(0xFF725F53), height: 1.4),
+                ),
+                TextButton.icon(
+                  onPressed: _retry,
+                  icon: const Icon(Icons.refresh_rounded),
+                  label: const Text('Try again'),
+                ),
+              ],
+            );
+          }
+
+          final quizzes = snapshot.data?.$1 ?? const <QuizActivity>[];
+          final studyItems =
+              snapshot.data?.$2
+                  .where((item) => item.attempts.isNotEmpty)
+                  .toList(growable: false) ??
+              const <LearningInventoryItem>[];
+          final reviewSuggestion = _selectReviewSuggestion(quizzes, studyItems);
+          final activities = <Object>[...quizzes, ...studyItems]
+            ..sort((first, second) {
+              final firstDate = first is QuizActivity
+                  ? first.latestAttempt?.createdAt ?? first.createdAt
+                  : (first as LearningInventoryItem).lastActivity;
+              final secondDate = second is QuizActivity
+                  ? second.latestAttempt?.createdAt ?? second.createdAt
+                  : (second as LearningInventoryItem).lastActivity;
+              return secondDate.compareTo(firstDate);
+            });
+
+          return ListView(
+            shrinkWrap: !widget.scrollable,
+            physics: widget.scrollable
+                ? null
+                : const NeverScrollableScrollPhysics(),
+            padding: EdgeInsets.zero,
+            children: [
+              if (reviewSuggestion != null) ...[
+                _buildReviewSuggestion(reviewSuggestion),
+                const Divider(height: 1, color: Color(0xFFE8D7C2)),
+              ],
+              if (activities.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 12),
+                  child: Text(
+                    'No learning activity yet. Complete a quiz or study session and it will appear here.',
+                    style: TextStyle(color: Color(0xFF725F53)),
+                  ),
                 )
               else
-                _buildQuizActivity(activities[index] as QuizActivity),
+                for (var index = 0; index < activities.length; index++) ...[
+                  if (index > 0)
+                    const Divider(height: 1, color: Color(0xFFE8D7C2)),
+                  if (activities[index] is LearningInventoryItem)
+                    _buildStudyModeActivity(
+                      activities[index] as LearningInventoryItem,
+                    )
+                  else
+                    _buildQuizActivity(activities[index] as QuizActivity),
+                ],
             ],
-        ],
+          );
+        },
       );
-    },
-  );
 
   Widget _buildQuizActivity(QuizActivity activity) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 10),
@@ -2146,26 +2143,22 @@ class _StatsMetricTooltip extends StatelessWidget {
         ),
         TextSpan(text: 'ACCURACY\n', style: _headingStyle),
         TextSpan(
-          text:
-              'Percent correct across all quiz attempts in the last 28 days (or since you joined, if newer).\n\n',
+          text: 'Percent correct across all quiz attempts in the last 28 days (or since you joined, if newer).\n\n',
           style: _bodyStyle,
         ),
         TextSpan(text: 'RETENTION\n', style: _headingStyle),
         TextSpan(
-          text:
-              'Average score on your two most recent attempts per quiz. Quizzes with fewer than two attempts are skipped.\n\n',
+          text: 'Average score on your two most recent attempts per quiz. Quizzes with fewer than two attempts are skipped.\n\n',
           style: _bodyStyle,
         ),
         TextSpan(text: 'IMPROVEMENT\n', style: _headingStyle),
         TextSpan(
-          text:
-              'Shows whether scores tend to rise or fall when you retry quizzes. For example, 60% to 70% is a 10-point gain.\n\n',
+          text: 'Shows whether scores tend to rise or fall when you retry quizzes. For example, 60% to 70% is a 10-point gain.\n\n',
           style: _bodyStyle,
         ),
         TextSpan(text: 'CONSISTENCY\n', style: _headingStyle),
         TextSpan(
-          text:
-              'Percent of days you completed a quiz in the last 28 days (or since you joined, if newer).\n\n',
+          text: 'Percent of days you completed a quiz in the last 28 days (or since you joined, if newer).\n\n',
           style: _bodyStyle,
         ),
         TextSpan(text: 'FOCUS\n', style: _headingStyle),

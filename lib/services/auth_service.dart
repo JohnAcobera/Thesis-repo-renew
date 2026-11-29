@@ -2,6 +2,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/user_model.dart';
+import 'data_cache.dart';
 
 class AuthException implements Exception {
   const AuthException(this.message);
@@ -38,6 +39,17 @@ class AuthService implements ProfileDataService {
   final SupabaseClient _client;
   final FlutterSecureStorage _storage;
   final String _sessionStorageKey;
+
+  static String _cachePrefixForToken(String token) => 'auth:$token:';
+
+  static void invalidateProfileCache(String token) {
+    DataCache.invalidatePrefix(_cachePrefixForToken(token));
+  }
+
+  String _cacheKey(String token, String name) =>
+      '${_cachePrefixForToken(token)}$name';
+
+  String _cachePrefix(String token) => _cachePrefixForToken(token);
 
   Future<String?> getSessionToken() => _storage.read(key: _sessionStorageKey);
 
@@ -127,18 +139,23 @@ class AuthService implements ProfileDataService {
       throw const AuthException('Please sign in again to view your streak.');
     }
 
-    try {
-      final response = await _client.rpc<Map<String, dynamic>>(
-        'get_login_activity',
-        params: {'p_session_token': token},
-      );
-      final dates = response['login_dates'] as List<dynamic>;
-      return dates.map((date) => DateTime.parse(date as String)).toSet();
-    } on PostgrestException {
-      throw const AuthException(
-        'Unable to load your learning streak. Please try again.',
-      );
-    }
+    return DataCache.read<Set<DateTime>>(
+      key: _cacheKey(token, 'login_dates'),
+      loader: () async {
+        try {
+          final response = await _client.rpc<Map<String, dynamic>>(
+            'get_login_activity',
+            params: {'p_session_token': token},
+          );
+          final dates = response['login_dates'] as List<dynamic>;
+          return dates.map((date) => DateTime.parse(date as String)).toSet();
+        } on PostgrestException {
+          throw const AuthException(
+            'Unable to load your learning streak. Please try again.',
+          );
+        }
+      },
+    );
   }
 
   @override
@@ -150,16 +167,21 @@ class AuthService implements ProfileDataService {
       );
     }
 
-    try {
-      return await _client.rpc<int>(
-        'get_learner_points',
-        params: {'p_session_token': token},
-      );
-    } on PostgrestException {
-      throw const AuthException(
-        'Unable to load your learner points. Please try again.',
-      );
-    }
+    return DataCache.read<int>(
+      key: _cacheKey(token, 'learner_points'),
+      loader: () async {
+        try {
+          return await _client.rpc<int>(
+            'get_learner_points',
+            params: {'p_session_token': token},
+          );
+        } on PostgrestException {
+          throw const AuthException(
+            'Unable to load your learner points. Please try again.',
+          );
+        }
+      },
+    );
   }
 
   @override
@@ -171,20 +193,28 @@ class AuthService implements ProfileDataService {
       );
     }
 
-    try {
-      return await _client.rpc<int?>(
-        'get_my_weekly_learner_rank',
-        params: {'p_session_token': token},
-      );
-    } on PostgrestException {
-      throw const AuthException(
-        'Unable to load your weekly ranking. Please try again.',
-      );
-    }
+    return DataCache.read<int?>(
+      key: _cacheKey(token, 'weekly_ranking'),
+      loader: () async {
+        try {
+          return await _client.rpc<int?>(
+            'get_my_weekly_learner_rank',
+            params: {'p_session_token': token},
+          );
+        } on PostgrestException {
+          throw const AuthException(
+            'Unable to load your weekly ranking. Please try again.',
+          );
+        }
+      },
+    );
   }
 
   Future<void> logout() async {
     final token = await _storage.read(key: _sessionStorageKey);
+    if (token != null) {
+      DataCache.invalidatePrefix(_cachePrefix(token));
+    }
     try {
       if (token != null && token.isNotEmpty) {
         await _client.rpc<void>(
@@ -194,6 +224,7 @@ class AuthService implements ProfileDataService {
       }
     } finally {
       await _storage.delete(key: _sessionStorageKey);
+      DataCache.clear();
     }
   }
 

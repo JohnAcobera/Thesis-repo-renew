@@ -113,7 +113,8 @@ Future<List<TodoReminder>> listTodoReminders(
       title: title,
       message: message,
       createdAt: createdAt,
-      isRead: await readRepository?.isReminderRead(ownerId, reminderId) ?? false,
+      isRead:
+          await readRepository?.isReminderRead(ownerId, reminderId) ?? false,
     );
   }
 
@@ -210,7 +211,30 @@ abstract interface class TodoCloudStore {
   Future<void> save(String sessionToken, String tasks);
 }
 
-class SupabaseTodoCloudStore implements TodoCloudStore {
+abstract interface class TodoReminderReadCloudStore {
+  Future<TodoReminderState> reminderState(
+    String sessionToken,
+    String notificationId,
+  );
+
+  Future<void> markReminderRead(String sessionToken, String notificationId);
+
+  Future<void> recordReminderSeen(
+    String sessionToken,
+    String notificationId,
+    DateTime seenAt,
+  );
+}
+
+class TodoReminderState {
+  const TodoReminderState({required this.isRead, this.firstSeenAt});
+
+  final bool isRead;
+  final DateTime? firstSeenAt;
+}
+
+class SupabaseTodoCloudStore
+    implements TodoCloudStore, TodoReminderReadCloudStore {
   SupabaseTodoCloudStore({SupabaseClient? client}) : _client = client;
 
   final SupabaseClient? _client;
@@ -259,12 +283,113 @@ class SupabaseTodoCloudStore implements TodoCloudStore {
     }
   }
 
+  @override
+  Future<TodoReminderState> reminderState(
+    String sessionToken,
+    String notificationId,
+  ) async {
+    try {
+      final response = await _supabase.rpc<Map<String, dynamic>>(
+        'get_my_todo_reminder_state',
+        params: {
+          'p_session_token': sessionToken,
+          'p_notification_id': notificationId,
+        },
+      );
+      final firstSeenAt = response['first_seen_at'];
+      return TodoReminderState(
+        isRead: response['is_read'] as bool,
+        firstSeenAt: firstSeenAt == null
+            ? null
+            : DateTime.parse(firstSeenAt as String).toLocal(),
+      );
+    } on PostgrestException catch (error) {
+      throw TodoReminderException(
+        _reminderDatabaseMessage(
+          error,
+          fallback: 'To-do reminder status could not be loaded.',
+        ),
+      );
+    } on FormatException {
+      throw const TodoReminderException(
+        'To-do reminder status could not be read.',
+      );
+    } on TypeError {
+      throw const TodoReminderException(
+        'To-do reminder status could not be read.',
+      );
+    }
+  }
+
+  @override
+  Future<void> markReminderRead(
+    String sessionToken,
+    String notificationId,
+  ) async {
+    try {
+      await _supabase.rpc<void>(
+        'mark_my_todo_reminder_read',
+        params: {
+          'p_session_token': sessionToken,
+          'p_notification_id': notificationId,
+        },
+      );
+    } on PostgrestException catch (error) {
+      throw TodoReminderException(
+        _reminderDatabaseMessage(
+          error,
+          fallback: 'To-do reminders could not be marked as read.',
+        ),
+      );
+    }
+  }
+
+  @override
+  Future<void> recordReminderSeen(
+    String sessionToken,
+    String notificationId,
+    DateTime seenAt,
+  ) async {
+    try {
+      await _supabase.rpc<void>(
+        'record_my_todo_reminder_seen',
+        params: {
+          'p_session_token': sessionToken,
+          'p_notification_id': notificationId,
+          'p_seen_at': seenAt.toUtc().toIso8601String(),
+        },
+      );
+    } on PostgrestException catch (error) {
+      throw TodoReminderException(
+        _reminderDatabaseMessage(
+          error,
+          fallback: 'To-do reminder status could not be saved.',
+        ),
+      );
+    }
+  }
+
   String _databaseMessage(
     PostgrestException error, {
     required String fallback,
   }) => error.message.contains('Invalid or expired session')
       ? 'Your session has expired. Please log in again.'
       : fallback;
+
+  String _reminderDatabaseMessage(
+    PostgrestException error, {
+    required String fallback,
+  }) {
+    if (error.message.contains('Invalid or expired session')) {
+      return 'Your session has expired. Please log in again.';
+    }
+    if (error.code == 'PGRST202' || error.code == '42883') {
+      return 'To-do reminder sync is not configured. Apply '
+          'supabase/migrations/20261129230000_sync_todo_reminder_read_state.sql '
+          'in the Supabase SQL Editor, then reload the app.';
+    }
+    return fallback;
+  }
 }
 
 abstract interface class LegacyTodoKeyStore {
@@ -347,6 +472,19 @@ class InstructorTodoService
 
   @override
   Future<bool> isReminderRead(int ownerId, String reminderId) async {
+    final cloud = _cloud;
+    if (cloud is TodoReminderReadCloudStore) {
+      final reminderCloud = cloud as TodoReminderReadCloudStore;
+      final token = await _requireSessionToken();
+      final state = await reminderCloud.reminderState(token, reminderId);
+      if (state.isRead) return true;
+
+      final legacyRead = await _legacyReminderRead(ownerId, reminderId);
+      if (legacyRead) {
+        await reminderCloud.markReminderRead(token, reminderId);
+      }
+      return legacyRead;
+    }
     final preferences = await SharedPreferences.getInstance();
     if (preferences.getBool(_reminderReadKey(ownerId, reminderId)) ?? false) {
       return true;
@@ -359,6 +497,13 @@ class InstructorTodoService
 
   @override
   Future<void> markReminderRead(int ownerId, String taskId) async {
+    final cloud = _cloud;
+    if (cloud is TodoReminderReadCloudStore) {
+      final reminderCloud = cloud as TodoReminderReadCloudStore;
+      final token = await _requireSessionToken();
+      await reminderCloud.markReminderRead(token, taskId);
+      return;
+    }
     final preferences = await SharedPreferences.getInstance();
     final saved = await preferences.setBool(
       _reminderReadKey(ownerId, taskId),
@@ -373,10 +518,21 @@ class InstructorTodoService
 
   @override
   Future<DateTime?> reminderFirstSeen(int ownerId, String reminderId) async {
+    final cloud = _cloud;
+    if (cloud is TodoReminderReadCloudStore) {
+      final reminderCloud = cloud as TodoReminderReadCloudStore;
+      final token = await _requireSessionToken();
+      final state = await reminderCloud.reminderState(token, reminderId);
+      if (state.firstSeenAt != null) return state.firstSeenAt;
+      final legacySeen = await _legacyReminderFirstSeen(ownerId, reminderId);
+      if (legacySeen != null) {
+        await reminderCloud.recordReminderSeen(token, reminderId, legacySeen);
+      }
+      return legacySeen;
+    }
     final preferences = await SharedPreferences.getInstance();
-    final stored = preferences.getString(
-          _reminderFirstSeenKey(ownerId, reminderId),
-        ) ??
+    final stored =
+        preferences.getString(_reminderFirstSeenKey(ownerId, reminderId)) ??
         preferences.getString(
           _reminderFirstSeenKey(ownerId, _legacyTaskId(reminderId)),
         );
@@ -389,11 +545,42 @@ class InstructorTodoService
     String taskId,
     DateTime seenAt,
   ) async {
+    final cloud = _cloud;
+    if (cloud is TodoReminderReadCloudStore) {
+      final reminderCloud = cloud as TodoReminderReadCloudStore;
+      final token = await _requireSessionToken();
+      await reminderCloud.recordReminderSeen(token, taskId, seenAt);
+      return;
+    }
     final preferences = await SharedPreferences.getInstance();
     await preferences.setString(
       _reminderFirstSeenKey(ownerId, taskId),
       seenAt.toIso8601String(),
     );
+  }
+
+  Future<bool> _legacyReminderRead(int ownerId, String reminderId) async {
+    final preferences = await SharedPreferences.getInstance();
+    if (preferences.getBool(_reminderReadKey(ownerId, reminderId)) ?? false) {
+      return true;
+    }
+    return preferences.getBool(
+          _reminderReadKey(ownerId, _legacyTaskId(reminderId)),
+        ) ??
+        false;
+  }
+
+  Future<DateTime?> _legacyReminderFirstSeen(
+    int ownerId,
+    String reminderId,
+  ) async {
+    final preferences = await SharedPreferences.getInstance();
+    final stored =
+        preferences.getString(_reminderFirstSeenKey(ownerId, reminderId)) ??
+        preferences.getString(
+          _reminderFirstSeenKey(ownerId, _legacyTaskId(reminderId)),
+        );
+    return stored == null ? null : DateTime.tryParse(stored);
   }
 
   @override

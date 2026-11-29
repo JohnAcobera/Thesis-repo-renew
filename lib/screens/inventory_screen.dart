@@ -98,7 +98,14 @@ class _InventoryScreenState extends State<InventoryScreen> {
     );
   }
 
-  void _reload() {
+  Future<void> _reload() async {
+    final learningService = widget.learningModeService ?? LearningModeService();
+    await learningService.invalidateInventoryCache();
+    if (widget.quizRepository is QuizService) {
+      await (widget.quizRepository as QuizService)
+          .invalidateRecentAttemptsCache();
+    }
+    if (!mounted) return;
     setState(() {
       _favoriteOverrides = null;
       _archivedOverrides = null;
@@ -134,9 +141,8 @@ class _InventoryScreenState extends State<InventoryScreen> {
     } on LearningModeServiceException catch (error) {
       if (!mounted) return;
       setState(() => _pendingFavorites.remove(key));
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(error.message)));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(error.message)));
     } on Exception {
       if (!mounted) return;
       setState(() => _pendingFavorites.remove(key));

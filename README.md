@@ -265,6 +265,11 @@ their original device key is available; lists without a key are cleared when
 opened. Re-run this SQL script on projects that already enabled encrypted task
 storage.
 
+Run `supabase/migrations/20261129230000_sync_todo_reminder_read_state.sql` on
+existing projects to sync to-do reminder read status and timestamps across
+devices. New installations should apply this migration after
+`supabase/encrypted_todos.sql`.
+
 Tasks support due dates, notes, priorities, completion tracking, and overdue or
 due-today/tomorrow dashboard alerts. These are in-app reminders shown on the
 dashboard, not background push notifications.
