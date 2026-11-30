@@ -61,7 +61,8 @@ void main() {
     expect(find.text('Your study feedback'), findsOneWidget);
     expect(find.text('You are building a steady habit.'), findsOneWidget);
     expect(find.text('ONE THING TO WORK ON · CONSISTENCY'), findsOneWidget);
-    expect(find.text('Now: 18.0%   →   Next: +10 points'), findsOneWidget);
+    expect(find.text('Current: 18.0%'), findsOneWidget);
+    expect(find.text('Suggested target: +10 points'), findsOneWidget);
     expect(find.text('Study on three set days'), findsOneWidget);
     expect(find.textContaining('Your next goal:'), findsOneWidget);
     expect(find.textContaining('new quiz recorded'), findsOneWidget);

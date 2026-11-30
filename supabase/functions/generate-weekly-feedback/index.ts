@@ -167,11 +167,49 @@ async function isSessionValid(
   }
 }
 
+const METRIC_LABELS: Record<MetricKey, string> = {
+  accuracy: "Accuracy",
+  retention: "Retention",
+  improvement: "Improvement",
+  consistency: "Consistency",
+  focus: "Focus",
+};
+
 function metricSummary(metrics: Record<string, unknown>): string {
   return METRIC_KEYS.map((key) => {
     const value = numberOrNull(metrics[key]);
     return `- ${key}: ${formatMetric(value, key)}`;
   }).join("\n");
+}
+
+// Pick the strongest available metric to celebrate. Percent metrics win on
+// their value; a positive improvement trend wins when no percent metric is
+// at least 50%. Returns null when there is nothing positive to celebrate.
+function strongestMetric(
+  metrics: Record<string, unknown>,
+): { key: MetricKey; label: string; value: string } | null {
+  const percentKeys = METRIC_KEYS.filter(
+    (key) => key !== "improvement",
+  ) as MetricKey[];
+  const candidates = percentKeys
+    .map((key) => ({ key, value: numberOrNull(metrics[key]) }))
+    .filter((item): item is { key: MetricKey; value: number } =>
+      item.value !== null,
+    )
+    .sort((a, b) => b.value - a.value);
+
+  const improvement = numberOrNull(metrics.improvement);
+  if (improvement !== null && improvement >= 5) {
+    candidates.push({ key: "improvement", value: improvement });
+  }
+  const best = candidates[0];
+  if (!best || best.value < 50) return null;
+
+  return {
+    key: best.key,
+    label: METRIC_LABELS[best.key],
+    value: formatMetric(best.value, best.key),
+  };
 }
 
 function buildPrompt(
@@ -186,6 +224,11 @@ function buildPrompt(
       ? `- ${key}: no earlier snapshot to compare`
       : `- ${key}: ${value >= 0 ? "+" : ""}${value.toFixed(1)} points ${deltaLabel}`;
   }).join("\n");
+
+  const strong = strongestMetric(metrics);
+  const strengthInstruction = strong
+    ? `- strengths[0] MUST boost morale by celebrating ${strong.label} at ${strong.value}. Include the exact value.`
+    : "- strengths: celebrate honest progress without inventing a strong score.";
 
   return [
     "You are a supportive study coach for a student using a quiz app.",
@@ -208,9 +251,13 @@ function buildPrompt(
     "Rules:",
     "- Choose exactly ONE focus metric: the weakest one, or the one with",
     "  the largest drop. Never cover all five.",
-    "- strengths: 1-2 short phrases about what is going well (max 90 chars each).",
+    strengthInstruction,
+    "- strengths: 1-2 short phrases (max 90 chars each). Never just count",
+    "  attempts or active days - celebrate a concrete stat or real progress.",
     "- focus.current must repeat the chosen metric's value exactly as given.",
-    "- focus.target must be a realistic, modest improvement (e.g. +5 points).",
+    "- focus.target must be a specific number in the SAME UNIT as the current",
+    "  value: e.g. '26.4%' for percentages, or '+20 points' for improvement.",
+    "  Never write vague goals like 'improve consistency'.",
     "- focus.tips: 2-3 concrete, actionable study tips for that metric only.",
     "- goal: one achievable next goal (max 140 chars).",
     "- Never mention weeks or named days: no 'this week', 'next week',",
@@ -299,6 +346,33 @@ async function callGroq(
   }
 }
 
+// Normalize a model-supplied target into the same absolute format as the
+// current value. Handles both "26.4%" and "+5 points" style targets.
+function normalizeTarget(
+  rawTarget: unknown,
+  metric: MetricKey,
+  currentValue: number | null,
+): string | null {
+  const target = clampText(rawTarget, 60);
+  if (!target) return null;
+
+  const relativeMatch = target.match(/^([+-])\s*(\d+(?:\.\d+)?)\s*(?:points?|pts?)?$/i);
+  if (relativeMatch && currentValue !== null) {
+    const delta = parseFloat(relativeMatch[2]) * (relativeMatch[1] === "-" ? -1 : 1);
+    const absolute = currentValue + delta;
+    const rounded = Math.round(absolute * 10) / 10;
+    const sign = delta >= 0 ? "+" : "";
+    return `${formatMetric(rounded, metric)} (${sign}${delta} pts)`;
+  }
+
+  const absoluteMatch = target.match(/^(\d+(?:\.\d+)?)\s*%?$/);
+  if (absoluteMatch && metric !== "improvement") {
+    return formatMetric(parseFloat(absoluteMatch[1]), metric);
+  }
+
+  return target;
+}
+
 function validateFeedback(
   raw: Record<string, unknown>,
   metrics: Record<string, unknown>,
@@ -307,12 +381,26 @@ function validateFeedback(
   const goal = clampText(raw.goal, 140);
   if (!summary || !goal) return null;
 
-  const strengths = Array.isArray(raw.strengths)
+  let strengths = Array.isArray(raw.strengths)
     ? raw.strengths
         .map((item) => clampText(item, 90))
         .filter((item): item is string => item !== null)
         .slice(0, 2)
     : [];
+
+  // Guarantee at least one morale-boosting chip grounded in a real stat.
+  const strong = strongestMetric(metrics);
+  if (strong) {
+    const needle = strong.value.toLowerCase();
+    const labelNeedle = strong.label.toLowerCase();
+    const hasStrongChip = strengths.some((chip) => {
+      const lower = chip.toLowerCase();
+      return lower.includes(needle) || lower.includes(labelNeedle);
+    });
+    if (!hasStrongChip) {
+      strengths.unshift(`Great work on ${strong.label}: ${strong.value}!`);
+    }
+  }
   if (strengths.length === 0) return null;
 
   const focus = isObject(raw.focus) ? raw.focus : null;
@@ -329,7 +417,11 @@ function validateFeedback(
     numberOrNull(metrics[metric]),
     metric as MetricKey,
   );
-  const target = clampText(focus.target, 60);
+  const target = normalizeTarget(
+    focus.target,
+    metric as MetricKey,
+    numberOrNull(metrics[metric]),
+  );
   const why = clampText(focus.why, 220);
   const tips = Array.isArray(focus.tips)
     ? focus.tips

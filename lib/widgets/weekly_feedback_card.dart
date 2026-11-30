@@ -177,10 +177,19 @@ class _FeedbackContent extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Now: ${focus.current}   →   Next: ${focus.target}',
+                  'Current: ${focus.current}',
                   style: const TextStyle(
                     color: Color(0xFF3B2419),
                     fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  'Suggested target: ${focus.target}',
+                  style: const TextStyle(
+                    color: Color(0xFFA85622),
+                    fontSize: 13.5,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
