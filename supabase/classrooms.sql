@@ -16,6 +16,10 @@ alter table public.classrooms
   add column if not exists icon_key text not null default 'book';
 
 alter table public.classrooms
+  add column if not exists subject_code text
+    references public.classroom_subjects(subject_code);
+
+alter table public.classrooms
   drop constraint if exists classrooms_icon_key_check;
 alter table public.classrooms
   add constraint classrooms_icon_key_check check (
@@ -54,12 +58,12 @@ alter table public.classroom_students enable row level security;
 revoke all on table public.classrooms from anon, authenticated;
 revoke all on table public.classroom_students from anon, authenticated;
 
+drop function if exists public.create_instructor_classroom(text, text, text, text);
 drop function if exists public.create_instructor_classroom(text, text, text);
 
 create or replace function public.create_instructor_classroom(
   p_session_token text,
-  p_name text,
-  p_subject text,
+  p_subject_code text,
   p_icon_key text
 ) returns jsonb
 language plpgsql
@@ -70,6 +74,7 @@ declare
   verified_user_id bigint;
   created_classroom public.classrooms%rowtype;
   classroom_code text;
+  selected_subject public.classroom_subjects%rowtype;
 begin
   select u.id into verified_user_id
   from public.user_sessions s
@@ -90,9 +95,16 @@ begin
     raise exception 'Invalid or expired session';
   end if;
 
-  if length(trim(coalesce(p_name, ''))) = 0
-     or length(trim(coalesce(p_subject, ''))) = 0 then
-    raise exception 'Classroom name and subject are required';
+  if length(trim(coalesce(p_subject_code, ''))) = 0 then
+    raise exception 'Subject is required';
+  end if;
+
+  select * into selected_subject
+  from public.classroom_subjects
+  where upper(trim(subject_code)) = upper(trim(p_subject_code));
+
+  if selected_subject.subject_code is null then
+    raise exception 'Subject not found';
   end if;
 
   if p_icon_key is null or p_icon_key not in (
@@ -116,11 +128,14 @@ begin
     );
   end loop;
 
-  insert into public.classrooms (instructor_id, name, subject, code, icon_key)
+  insert into public.classrooms (
+    instructor_id, name, subject, subject_code, code, icon_key
+  )
   values (
     verified_user_id,
-    trim(p_name),
-    trim(p_subject),
+    selected_subject.subject_title,
+    selected_subject.subject_title,
+    selected_subject.subject_code,
     classroom_code,
     p_icon_key
   )
@@ -130,6 +145,7 @@ begin
     'id', created_classroom.id,
     'name', created_classroom.name,
     'subject', created_classroom.subject,
+    'subject_code', created_classroom.subject_code,
     'code', created_classroom.code,
     'icon_key', created_classroom.icon_key,
     'created_at', created_classroom.created_at,
@@ -398,6 +414,7 @@ begin
           'id', c.id,
           'name', c.name,
           'subject', c.subject,
+          'subject_code', c.subject_code,
           'code', c.code,
           'icon_key', c.icon_key,
           'created_at', c.created_at,
@@ -419,8 +436,50 @@ begin
 end;
 $$;
 
+create or replace function public.get_student_subject_codes(
+  p_session_token text
+) returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  verified_user_id bigint;
+begin
+  select u.id into verified_user_id
+  from public.user_sessions s
+  join public.users u on u.id = s.user_id
+  where s.session_token = p_session_token
+    and s.expires_at > now()
+    and u.role = 'student';
+
+  if verified_user_id is null then
+    raise exception 'Invalid or expired session';
+  end if;
+
+  return coalesce(
+    (
+      select jsonb_agg(
+        jsonb_build_object(
+          'subject_code', subject.subject_code,
+          'subject_title', subject.subject_title
+        )
+        order by subject.subject_code
+      )
+      from public.classroom_students membership
+      join public.classrooms classroom
+        on classroom.id = membership.classroom_id
+      join public.classroom_subjects subject
+        on subject.subject_code = classroom.subject_code
+      where membership.student_id = verified_user_id
+    ),
+    '[]'::jsonb
+  );
+end;
+$$;
+
 revoke all on function public.create_instructor_classroom(
-  text,
   text,
   text,
   text
@@ -434,7 +493,6 @@ revoke all on function public.list_student_classrooms(text) from public;
 grant execute on function public.create_instructor_classroom(
   text,
   text,
-  text,
   text
 ) to anon, authenticated;
 grant execute on function public.list_instructor_classrooms(text)
@@ -446,6 +504,9 @@ grant execute on function public.delete_instructor_classroom(text, uuid)
 grant execute on function public.join_classroom(text, text)
   to anon, authenticated;
 grant execute on function public.list_student_classrooms(text)
+  to anon, authenticated;
+revoke all on function public.get_student_subject_codes(text) from public;
+grant execute on function public.get_student_subject_codes(text)
   to anon, authenticated;
 
 notify pgrst, 'reload schema';

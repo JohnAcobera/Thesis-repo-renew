@@ -639,9 +639,7 @@ void main() {
     );
   });
 
-  testWidgets('student profile shows the achievements section', (
-    tester,
-  ) async {
+  testWidgets('student profile shows the achievements section', (tester) async {
     tester.view.physicalSize = const Size(420, 1000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -997,8 +995,7 @@ class _FakeStudentClassroomRepository implements ClassroomRepository {
 
   @override
   Future<ClassroomModel> createClassroom({
-    required String name,
-    required String subject,
+    required String subjectCode,
     required String iconKey,
   }) async => throw UnimplementedError();
 
@@ -1014,6 +1011,10 @@ class _FakeStudentClassroomRepository implements ClassroomRepository {
   @override
   Future<List<ClassroomModel>> listStudentClassrooms() async =>
       joinedCode == null ? [] : [classroom];
+
+  @override
+  Future<List<ClassroomSubjectOption>> listClassroomSubjects() async =>
+      const [];
 
   @override
   Future<void> invalidateClassroomCache() async {}

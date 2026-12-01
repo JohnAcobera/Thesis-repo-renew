@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -574,17 +575,29 @@ class QuizService implements QuizRepository {
     required String mimeType,
   }) async {
     final token = await _requireSessionToken();
-    final response = await _invokeFunction(
-      'extract-source-text',
-      {
-        'sessionToken': token,
-        'fileName': fileName,
-        'fileBase64': fileBase64,
-        'mimeType': mimeType,
-      },
-      failureMessage:
-          'The document text could not be extracted. Please try again.',
-    );
+    FunctionResponse response;
+    try {
+      response = await _client.functions.invoke(
+        'extract-source-text',
+        body: {
+          'sessionToken': token,
+          'fileName': fileName,
+          'fileBase64': fileBase64,
+          'mimeType': mimeType,
+        },
+      );
+    } on FunctionException catch (error) {
+      final body = _functionErrorBody(error.details);
+      final message = body?['error'];
+      if (message is String && message.isNotEmpty) {
+        throw QuizServiceException(message);
+      }
+      throw QuizServiceException(
+        error.status == 0
+            ? 'Could not connect to the document service. Please try again.'
+            : 'The document text could not be extracted. Please try again.',
+      );
+    }
     final payload = response.data;
     if (payload is! Map || payload['text'] is! String) {
       throw const QuizServiceException(
@@ -659,6 +672,19 @@ class QuizService implements QuizRepository {
         'The generated quiz response was invalid. Please try again.',
       );
     }
+  }
+
+  Map<String, dynamic>? _functionErrorBody(Object? details) {
+    if (details is Map) return Map<String, dynamic>.from(details);
+    if (details is String) {
+      try {
+        final decoded = jsonDecode(details);
+        if (decoded is Map) return Map<String, dynamic>.from(decoded);
+      } on Object {
+        return null;
+      }
+    }
+    return null;
   }
 
   Future<FunctionResponse> _invokeFunction(

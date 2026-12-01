@@ -498,13 +498,12 @@ class _FakeClassroomRepository implements ClassroomRepository {
 
   @override
   Future<ClassroomModel> createClassroom({
-    required String name,
-    required String subject,
+    required String subjectCode,
     required String iconKey,
   }) async => ClassroomModel(
     id: 'test-id',
-    name: name,
-    subject: subject,
+    name: subjectCode,
+    subject: subjectCode,
     code: 'ABCD2345',
     createdAt: DateTime.utc(2026),
     iconKey: iconKey,
@@ -524,6 +523,11 @@ class _FakeClassroomRepository implements ClassroomRepository {
 
   @override
   Future<List<ClassroomModel>> listStudentClassrooms() async => [];
+
+  @override
+  Future<List<ClassroomSubjectOption>> listClassroomSubjects() async => const [
+    ClassroomSubjectOption(code: 'SH1909', title: 'General Biology 1'),
+  ];
 
   @override
   Future<void> invalidateClassroomCache() async {}

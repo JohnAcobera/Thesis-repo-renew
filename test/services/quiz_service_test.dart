@@ -9,6 +9,40 @@ import 'package:thesis_repo_renew/services/auth_service.dart';
 import 'package:thesis_repo_renew/services/quiz_service.dart';
 
 void main() {
+  test('surfaces structured subject errors from text extraction', () async {
+    final client = _supabaseClient((request) async {
+      return http.Response(
+        jsonEncode({
+          'code': 'SUBJECT_NOT_RELATED',
+          'error':
+              "This isn't an STI subject material. Upload the file your instructor gave you.",
+        }),
+        422,
+        headers: {'content-type': 'application/json'},
+      );
+    });
+    final service = QuizService(
+      client: client,
+      authService: _TestAuthService(client),
+    );
+
+    await expectLater(
+      service.extractSourceText(
+        fileName: 'notes.pdf',
+        fileBase64: 'ZGF0YQ==',
+        mimeType: 'application/pdf',
+      ),
+      throwsA(
+        isA<QuizServiceException>().having(
+          (error) => error.message,
+          'message',
+          "This isn't an STI subject material. Upload the file your instructor gave you.",
+        ),
+      ),
+    );
+    await client.dispose();
+  });
+
   test('does not expose Edge Function error details to the caller', () async {
     final client = _supabaseClient((request) async {
       return http.Response(

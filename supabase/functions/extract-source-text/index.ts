@@ -29,6 +29,10 @@ const maxExtractedTextLength = 100_000;
 const maxPdfPages = 200;
 const maxDocumentXmlBytes = 25_000_000; // zip-bomb guard for word/document.xml
 
+// Literal footer marker printed on STI-owned materials. The asterisk is
+// escaped when searched as text so it is never treated as a regex wildcard.
+const STI_MARKER = "*Property of STI";
+
 // An error that carries the HTTP status it should be returned with.
 class ExtractionError extends Error {
   status: number;
@@ -228,6 +232,102 @@ function looksLikeZip(bytes: Uint8Array): boolean {
 }
 
 // ============================================================
+// SUBJECT CODE VALIDATION
+// ============================================================
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function codePattern(code: string): RegExp {
+  return new RegExp(`\\b${escapeRegExp(code)}\\b`, "i");
+}
+
+function normalizeForMatch(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
+}
+
+type SubjectRule = {
+  code: string;
+  title: string;
+};
+
+type SubjectValidation =
+  | { ok: true; code: string; title: string }
+  | {
+      ok: false;
+      status: number;
+      code: string;
+      error: string;
+    };
+
+const SUBJECT_ERRORS = {
+  notRelated: {
+    status: 422,
+    code: "SUBJECT_NOT_RELATED",
+    error:
+      "This isn't an STI subject material. Upload the file your instructor gave you.",
+  },
+  unrecognized: {
+    status: 422,
+    code: "UNRECOGNIZED_SUBJECT_CODE",
+    error:
+      "The subject code in this file isn't recognized. Check the material and try again.",
+  },
+  notEnrolled: {
+    status: 403,
+    code: "NOT_ENROLLED",
+    error:
+      "You're not enrolled in this subject. Join the class or upload material for one of your subjects.",
+  },
+} as const;
+
+function validateSubject(
+  text: string,
+  isPdf: boolean,
+  knownSubjects: SubjectRule[],
+  enrolledCodes: string[],
+): SubjectValidation {
+  const marker = normalizeForMatch(STI_MARKER).toLowerCase();
+  const normalized = normalizeForMatch(text);
+  const lower = normalized.toLowerCase();
+
+  if (!lower.includes(marker)) return { ok: false, ...SUBJECT_ERRORS.notRelated };
+
+  const findCode = (haystack: string): SubjectRule | null => {
+    for (const subject of knownSubjects) {
+      if (codePattern(subject.code).test(haystack)) return subject;
+    }
+    return null;
+  };
+
+  let found: SubjectRule | null = null;
+  if (isPdf) {
+    // The code is printed at the top-right and the marker at the bottom-right
+    // of the same page. Pages are separated by blank lines in extracted text.
+    for (const page of normalized.split(/\n\s*\n/)) {
+      const pageLower = normalizeForMatch(page).toLowerCase();
+      const markerIndex = pageLower.indexOf(marker);
+      if (markerIndex < 0) continue;
+      const beforeMarker = page.slice(0, markerIndex);
+      found = findCode(beforeMarker);
+      if (found) break;
+    }
+  } else {
+    found = findCode(normalized);
+  }
+
+  if (!found) return { ok: false, ...SUBJECT_ERRORS.unrecognized };
+
+  const enrolled = new Set(enrolledCodes.map((code) => code.toUpperCase()));
+  if (!enrolled.has(found.code.toUpperCase())) {
+    return { ok: false, ...SUBJECT_ERRORS.notEnrolled };
+  }
+
+  return { ok: true, code: found.code, title: found.title };
+}
+
+// ============================================================
 // HANDLER
 // ============================================================
 
@@ -362,17 +462,62 @@ Deno.serve(async (request: Request): Promise<Response> => {
 
     if (text.length === 0) {
       return jsonResponse(422, {
+        code: "NO_TEXT",
         error:
           "No selectable text was found. Scanned PDFs need OCR before import.",
       });
     }
     if (text.length > maxExtractedTextLength) {
       return jsonResponse(413, {
+        code: "TEXT_TOO_LONG",
         error: "The extracted text is too long. Choose a shorter source file.",
       });
     }
 
-    return jsonResponse(200, { text });
+    // ---------- Subject validation ----------
+
+    const [subjectsResult, enrolledResult] = await Promise.all([
+      supabase
+        .from("classroom_subjects")
+        .select("subject_code, subject_title"),
+      supabase.rpc("get_student_subject_codes", {
+        p_session_token: sessionToken,
+      }),
+    ]);
+
+    if (subjectsResult.error || enrolledResult.error) {
+      return jsonResponse(503, {
+        code: "SUBJECT_CHECK_UNAVAILABLE",
+        error: "Could not check your subjects right now. Please try again.",
+      });
+    }
+
+    const knownSubjects: SubjectRule[] = (subjectsResult.data ?? []).map(
+      (row: { subject_code: string; subject_title: string }) => ({
+        code: row.subject_code,
+        title: row.subject_title,
+      }),
+    );
+    const enrolledCodes: string[] = (enrolledResult.data ?? []).map(
+      (row: { subject_code: string }) => row.subject_code,
+    );
+
+    const validation = validateSubject(
+      text,
+      isPdf,
+      knownSubjects,
+      enrolledCodes,
+    );
+    if (!validation.ok) {
+      const { ok: _ok, ...errorBody } = validation;
+      return jsonResponse(validation.status, errorBody);
+    }
+
+    return jsonResponse(200, {
+      text,
+      subject_code: validation.code,
+      subject_title: validation.title,
+    });
   } catch (error) {
     // Without this, an unexpected throw returns a 500 with no CORS headers,
     // which the browser reports as a confusing CORS error.

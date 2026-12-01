@@ -20,13 +20,14 @@ abstract interface class ClassroomRepository {
 
   Future<List<ClassroomModel>> listStudentClassrooms();
 
+  Future<List<ClassroomSubjectOption>> listClassroomSubjects();
+
   Future<void> invalidateClassroomCache();
 
   Future<ClassroomModel> joinClassroom({required String code});
 
   Future<ClassroomModel> createClassroom({
-    required String name,
-    required String subject,
+    required String subjectCode,
     required String iconKey,
   });
 
@@ -75,8 +76,7 @@ class ClassroomService implements ClassroomRepository {
       throw ClassroomServiceException(
         _databaseMessage(
           error,
-          failureMessage:
-              'The classroom student list could not be loaded. Please try again.',
+          failureMessage: 'The classroom student list could not be loaded. Please try again.',
         ),
       );
     } on FormatException {
@@ -165,8 +165,7 @@ class ClassroomService implements ClassroomRepository {
       throw ClassroomServiceException(
         _databaseMessage(
           error,
-          failureMessage:
-              'Your dashboard statistics could not be loaded. Please try again.',
+          failureMessage: 'Your dashboard statistics could not be loaded. Please try again.',
         ),
       );
     } on FormatException {
@@ -289,9 +288,41 @@ class ClassroomService implements ClassroomRepository {
   }
 
   @override
+  Future<List<ClassroomSubjectOption>> listClassroomSubjects() async {
+    try {
+      final rows = await _client
+          .from('classroom_subjects')
+          .select('subject_code, subject_title')
+          .order('subject_title');
+      return rows
+          .map(
+            (row) => ClassroomSubjectOption.fromJson(
+              Map<String, dynamic>.from(row as Map),
+            ),
+          )
+          .toList(growable: false);
+    } on PostgrestException catch (error) {
+      throw ClassroomServiceException(
+        _databaseMessage(
+          error,
+          failureMessage:
+              'The subject list could not be loaded. Please try again.',
+        ),
+      );
+    } on FormatException {
+      throw const ClassroomServiceException(
+        'The subject list could not be read. Please try again.',
+      );
+    } on TypeError {
+      throw const ClassroomServiceException(
+        'The subject list could not be read. Please try again.',
+      );
+    }
+  }
+
+  @override
   Future<ClassroomModel> createClassroom({
-    required String name,
-    required String subject,
+    required String subjectCode,
     required String iconKey,
   }) async {
     final token = await _requireSessionToken();
@@ -300,8 +331,7 @@ class ClassroomService implements ClassroomRepository {
         'create_instructor_classroom',
         params: {
           'p_session_token': token,
-          'p_name': name.trim(),
-          'p_subject': subject.trim(),
+          'p_subject_code': subjectCode.trim(),
           'p_icon_key': iconKey,
         },
       );
@@ -377,6 +407,12 @@ class ClassroomService implements ClassroomRepository {
     }
     if (error.message.contains('Classroom name and subject')) {
       return 'Enter both a class name and a subject.';
+    }
+    if (error.message.contains('Subject is required')) {
+      return 'Choose a subject for this classroom.';
+    }
+    if (error.message.contains('Subject not found')) {
+      return 'That subject is not available. Choose another one.';
     }
     if (error.message.contains('Classroom code not found')) {
       return 'No classroom was found with that code. Check the code and try again.';

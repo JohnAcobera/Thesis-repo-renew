@@ -154,8 +154,10 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
   Future<void> _showCreateClassroomForm() async {
     final classroom = await showDialog<ClassroomModel>(
       context: context,
-      builder: (_) =>
-          _CreateClassroomDialog(onCreate: _classroomService.createClassroom),
+      builder: (_) => _CreateClassroomDialog(
+        onCreate: _classroomService.createClassroom,
+        subjects: _classroomService.listClassroomSubjects(),
+      ),
     );
 
     if (classroom != null) {
@@ -417,14 +419,18 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
 }
 
 class _CreateClassroomDialog extends StatefulWidget {
-  const _CreateClassroomDialog({required this.onCreate});
+  const _CreateClassroomDialog({
+    required this.onCreate,
+    required this.subjects,
+  });
 
   final Future<ClassroomModel> Function({
-    required String name,
-    required String subject,
+    required String subjectCode,
     required String iconKey,
   })
   onCreate;
+
+  final Future<List<ClassroomSubjectOption>> subjects;
 
   @override
   State<_CreateClassroomDialog> createState() => _CreateClassroomDialogState();
@@ -432,20 +438,42 @@ class _CreateClassroomDialog extends StatefulWidget {
 
 class _CreateClassroomDialogState extends State<_CreateClassroomDialog> {
   final _formKey = GlobalKey<FormState>();
-  final _nameController = TextEditingController();
-  final _subjectController = TextEditingController();
+  List<ClassroomSubjectOption> _subjects = const [];
+  String? _selectedSubjectCode;
   String _selectedIconKey = 'book';
+  bool _isLoadingSubjects = true;
   bool _isCreating = false;
   String? _errorMessage;
+  String? _subjectLoadError;
 
   @override
-  void dispose() {
-    _nameController.dispose();
-    _subjectController.dispose();
-    super.dispose();
+  void initState() {
+    super.initState();
+    _loadSubjects();
+  }
+
+  Future<void> _loadSubjects() async {
+    try {
+      final subjects = await widget.subjects;
+      if (!mounted) return;
+      setState(() {
+        _subjects = subjects;
+        _isLoadingSubjects = false;
+      });
+    } on Exception {
+      if (!mounted) return;
+      setState(() {
+        _subjectLoadError = 'The subject list could not be loaded.';
+        _isLoadingSubjects = false;
+      });
+    }
   }
 
   Future<void> _create() async {
+    if (_selectedSubjectCode == null) {
+      setState(() => _errorMessage = 'Choose a subject for this classroom.');
+      return;
+    }
     if (!_formKey.currentState!.validate()) return;
     setState(() {
       _isCreating = true;
@@ -453,8 +481,7 @@ class _CreateClassroomDialogState extends State<_CreateClassroomDialog> {
     });
     try {
       final classroom = await widget.onCreate(
-        name: _nameController.text,
-        subject: _subjectController.text,
+        subjectCode: _selectedSubjectCode!,
         iconKey: _selectedIconKey,
       );
       if (mounted) Navigator.of(context).pop(classroom);
@@ -493,17 +520,54 @@ class _CreateClassroomDialogState extends State<_CreateClassroomDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _ClassroomTextField(
-              controller: _nameController,
-              label: 'Class name',
-              hint: 'e.g., Grade 11 - STEM A',
+            const Text(
+              'Subject / Course',
+              style: TextStyle(color: _heading, fontWeight: FontWeight.w600),
             ),
-            const SizedBox(height: 16),
-            _ClassroomTextField(
-              controller: _subjectController,
-              label: 'Subject / Course',
-              hint: 'e.g., General Biology 1',
-            ),
+            const SizedBox(height: 8),
+            if (_isLoadingSubjects)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 12),
+                child: Center(
+                  child: SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                ),
+              )
+            else if (_subjectLoadError != null)
+              Text(
+                _subjectLoadError!,
+                style: const TextStyle(color: Color(0xFFA33A2B)),
+              )
+            else
+              DropdownButtonFormField<String>(
+                initialValue: _selectedSubjectCode,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  filled: true,
+                  fillColor: Color(0xFFFFF1DF),
+                  border: OutlineInputBorder(),
+                  hintText: 'Choose a subject',
+                ),
+                items: [
+                  for (final subject in _subjects)
+                    DropdownMenuItem<String>(
+                      value: subject.code,
+                      child: Text(
+                        '${subject.title} · ${subject.code}',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+                onChanged: _isCreating
+                    ? null
+                    : (value) => setState(() => _selectedSubjectCode = value),
+                validator: (value) => value == null
+                    ? 'Choose a subject for this classroom.'
+                    : null,
+              ),
             const SizedBox(height: 16),
             const Text(
               'Classroom icon',
@@ -670,38 +734,6 @@ class _JoinClassroomDialogState extends State<_JoinClassroomDialog> {
             : const Icon(Icons.login),
         label: const Text('Join classroom'),
         style: FilledButton.styleFrom(backgroundColor: _primary),
-      ),
-    ],
-  );
-}
-
-class _ClassroomTextField extends StatelessWidget {
-  const _ClassroomTextField({
-    required this.controller,
-    required this.label,
-    required this.hint,
-  });
-
-  final TextEditingController controller;
-  final String label;
-  final String hint;
-
-  @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Text(
-        label,
-        style: const TextStyle(color: _heading, fontWeight: FontWeight.w600),
-      ),
-      const SizedBox(height: 8),
-      TextFormField(
-        controller: controller,
-        decoration: InputDecoration(hintText: hint),
-        textCapitalization: TextCapitalization.sentences,
-        validator: (value) => value == null || value.trim().isEmpty
-            ? 'Please enter a ${label.toLowerCase()}.'
-            : null,
       ),
     ],
   );

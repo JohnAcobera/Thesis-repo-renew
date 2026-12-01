@@ -155,37 +155,31 @@ void main() {
 
     await tester.tap(find.text('Create classroom'));
     await tester.pumpAndSettle();
-    expect(find.text('e.g., Grade 11 - STEM A'), findsOneWidget);
-    expect(find.text('e.g., General Biology 1'), findsOneWidget);
+    expect(find.text('Choose a subject'), findsOneWidget);
 
-    await tester.enterText(
-      find.widgetWithText(TextFormField, 'e.g., Grade 11 - STEM A'),
-      'Grade 11 - STEM A',
-    );
-    await tester.enterText(
-      find.widgetWithText(TextFormField, 'e.g., General Biology 1'),
-      'General Biology 1',
-    );
+    await tester.tap(find.byType(DropdownButtonFormField<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('General Biology 1 · SH1909').last);
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Use Science icon'));
     await tester.tap(
       find.widgetWithText(FilledButton, 'Create classroom').last,
     );
     await tester.pumpAndSettle();
 
-    expect(repository.createdName, 'Grade 11 - STEM A');
-    expect(repository.createdSubject, 'General Biology 1');
+    expect(repository.createdSubjectCode, 'SH1909');
     expect(repository.createdIconKey, 'science');
     expect(find.text('Classroom created!'), findsOneWidget);
     expect(find.text('ABCD2345'), findsOneWidget);
     await tester.tap(find.text('Done'));
     await tester.pumpAndSettle();
-    expect(find.text('Grade 11 - STEM A'), findsOneWidget);
+    expect(find.text('General Biology 1'), findsWidgets);
     expect(find.text('Code: ABCD2345'), findsOneWidget);
     expect(find.byIcon(Icons.science_outlined), findsOneWidget);
-    await tester.tap(find.text('Grade 11 - STEM A'));
+    await tester.tap(find.text('General Biology 1').first);
     await tester.pumpAndSettle();
     expect(find.text('Your classrooms'), findsOneWidget);
-    expect(find.text('General Biology 1'), findsOneWidget);
+    expect(find.text('General Biology 1'), findsWidgets);
     expect(find.text('0 students'), findsOneWidget);
     expect(find.text('Join code: ABCD2345'), findsOneWidget);
     expect(find.text('Classroom quizzes'), findsNothing);
@@ -193,7 +187,7 @@ void main() {
     expect(find.text('Create quiz'), findsNothing);
     await tester.tap(find.text('Your classrooms'));
     await tester.pumpAndSettle();
-    expect(find.text('Grade 11 - STEM A'), findsOneWidget);
+    expect(find.text('General Biology 1'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
 
@@ -498,8 +492,7 @@ class _FakeClassroomRepository implements ClassroomRepository {
   int studentClassroomListCalls = 0;
   int cacheInvalidationCalls = 0;
   int totalStudentCount = 0;
-  String? createdName;
-  String? createdSubject;
+  String? createdSubjectCode;
   String? createdIconKey;
 
   @override
@@ -530,17 +523,16 @@ class _FakeClassroomRepository implements ClassroomRepository {
 
   @override
   Future<ClassroomModel> createClassroom({
-    required String name,
-    required String subject,
+    required String subjectCode,
     required String iconKey,
   }) async {
-    createdName = name;
-    createdSubject = subject;
+    createdSubjectCode = subjectCode;
     createdIconKey = iconKey;
+    final title = subjectCode == 'SH1909' ? 'General Biology 1' : subjectCode;
     final classroom = ClassroomModel(
       id: 'test-id',
-      name: name,
-      subject: subject,
+      name: title,
+      subject: title,
       code: 'ABCD2345',
       createdAt: DateTime.utc(2026),
       iconKey: iconKey,
@@ -560,6 +552,12 @@ class _FakeClassroomRepository implements ClassroomRepository {
     studentClassroomListCalls++;
     return classrooms.toList();
   }
+
+  @override
+  Future<List<ClassroomSubjectOption>> listClassroomSubjects() async => const [
+    ClassroomSubjectOption(code: 'SH1909', title: 'General Biology 1'),
+    ClassroomSubjectOption(code: 'SH1632', title: 'Earth Science'),
+  ];
 
   @override
   Future<void> invalidateClassroomCache() async {

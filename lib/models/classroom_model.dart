@@ -163,3 +163,16 @@ class ClassroomIconOption {
   final String label;
   final IconData icon;
 }
+
+class ClassroomSubjectOption {
+  const ClassroomSubjectOption({required this.code, required this.title});
+
+  final String code;
+  final String title;
+
+  factory ClassroomSubjectOption.fromJson(Map<String, dynamic> json) =>
+      ClassroomSubjectOption(
+        code: json['subject_code'] as String,
+        title: json['subject_title'] as String,
+      );
+}
