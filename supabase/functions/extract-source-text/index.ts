@@ -29,9 +29,8 @@ const maxExtractedTextLength = 100_000;
 const maxPdfPages = 200;
 const maxDocumentXmlBytes = 25_000_000; // zip-bomb guard for word/document.xml
 
-// Literal footer marker printed on STI-owned materials. The asterisk is
-// escaped when searched as text so it is never treated as a regex wildcard.
-const STI_MARKER = "*Property of STI";
+// Footer marker printed on STI-owned materials. Matched with a regex so the
+// asterisk is literal and optional whitespace after it is tolerated.
 
 // An error that carries the HTTP status it should be returned with.
 class ExtractionError extends Error {
@@ -291,12 +290,11 @@ function validateSubject(
   enrolledCodes: string[],
 ): SubjectValidation {
   const normalized = normalizeForMatch(text);
-  const lower = normalized.toLowerCase();
-  const marker = normalizeForMatch(STI_MARKER).toLowerCase();
 
   // Both strings may appear anywhere in the file - no page, position or
-  // distance requirement. This works for PDF and DOCX alike.
-  if (!lower.includes(marker)) {
+  // distance requirement. pdf.js sometimes inserts a space after the asterisk
+  // ("* Property of STI"), so allow optional whitespace there.
+  if (!/\*\s*Property\s+of\s+STI/i.test(normalized)) {
     return { ok: false, ...SUBJECT_ERRORS.notRelated };
   }
 
