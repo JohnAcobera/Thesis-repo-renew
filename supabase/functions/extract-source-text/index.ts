@@ -239,8 +239,11 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+// pdf.js often inserts spaces inside codes (e.g. "BMSH 2601"), so allow
+// optional whitespace between each character while keeping the exact code.
 function codePattern(code: string): RegExp {
-  return new RegExp(`\\b${escapeRegExp(code)}\\b`, "i");
+  const chars = Array.from(code).map(escapeRegExp).join("\\s*");
+  return new RegExp(`\\b${chars}\\b`, "i");
 }
 
 function normalizeForMatch(text: string): string {
@@ -284,37 +287,25 @@ const SUBJECT_ERRORS = {
 
 function validateSubject(
   text: string,
-  isPdf: boolean,
   knownSubjects: SubjectRule[],
   enrolledCodes: string[],
 ): SubjectValidation {
-  const marker = normalizeForMatch(STI_MARKER).toLowerCase();
   const normalized = normalizeForMatch(text);
   const lower = normalized.toLowerCase();
+  const marker = normalizeForMatch(STI_MARKER).toLowerCase();
 
-  if (!lower.includes(marker)) return { ok: false, ...SUBJECT_ERRORS.notRelated };
-
-  const findCode = (haystack: string): SubjectRule | null => {
-    for (const subject of knownSubjects) {
-      if (codePattern(subject.code).test(haystack)) return subject;
-    }
-    return null;
-  };
+  // Both strings may appear anywhere in the file - no page, position or
+  // distance requirement. This works for PDF and DOCX alike.
+  if (!lower.includes(marker)) {
+    return { ok: false, ...SUBJECT_ERRORS.notRelated };
+  }
 
   let found: SubjectRule | null = null;
-  if (isPdf) {
-    // The code is printed at the top-right and the marker at the bottom-right
-    // of the same page. Pages are separated by blank lines in extracted text.
-    for (const page of normalized.split(/\n\s*\n/)) {
-      const pageLower = normalizeForMatch(page).toLowerCase();
-      const markerIndex = pageLower.indexOf(marker);
-      if (markerIndex < 0) continue;
-      const beforeMarker = page.slice(0, markerIndex);
-      found = findCode(beforeMarker);
-      if (found) break;
+  for (const subject of knownSubjects) {
+    if (codePattern(subject.code).test(normalized)) {
+      found = subject;
+      break;
     }
-  } else {
-    found = findCode(normalized);
   }
 
   if (!found) return { ok: false, ...SUBJECT_ERRORS.unrecognized };
@@ -502,12 +493,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
       (row: { subject_code: string }) => row.subject_code,
     );
 
-    const validation = validateSubject(
-      text,
-      isPdf,
-      knownSubjects,
-      enrolledCodes,
-    );
+    const validation = validateSubject(text, knownSubjects, enrolledCodes);
     if (!validation.ok) {
       const { ok: _ok, ...errorBody } = validation;
       return jsonResponse(validation.status, errorBody);
